@@ -42,7 +42,11 @@ def perfis_bbl(tmp_path):
         "machine/inc.json": {"name": "inc", "machine_start_gcode": "G28"},
         "machine/a1.json": {"name": "A1", "inherits": "base", "include": ["inc"],
                             "type": "machine", "nozzle_diameter": ["0.4"]},
-        "process/base.json": {"name": "pbase", "wall_loops": "2", "layer_height": "0.2"},
+        "process/base.json": {"name": "pbase", "wall_loops": "2", "layer_height": "0.2",
+                              "brim_width": "5", "default_acceleration": ["10000"],
+                              "outer_wall_acceleration": ["5000"], "outer_wall_speed": ["200"],
+                              "sparse_infill_density": "15%", "enable_support": "0",
+                              "support_type": "normal(auto)"},
         "process/fina.json": {"name": "Fina", "inherits": "pbase", "layer_height": "0.12",
                               "compatible_printers": ["A1"]},
         "filament/pla.json": {"name": "PLA", "filament_id": "GFA00", "type": "filament",
@@ -725,3 +729,58 @@ def test_ams_com_material_por_slot_segue_a_bandeja(entrada, config, bambu, perfi
         ajustes = json.loads(z.read("Metadata/project_settings.config"))
     # slot2 (PETG) foi para a bandeja 1: o filamento 1 do projeto é o PETG
     assert ajustes["filament_settings_id"] == ["PETG", "PLA"]
+
+
+# --- boas práticas (F8) ---
+
+
+def _projeto_fatiado(entrada):
+    fatiado = next((entrada.parent / "_fatiados" / "chaveiro").glob("*.gcode.3mf"))
+    with zipfile.ZipFile(fatiado) as z:
+        return json.loads(z.read("Metadata/project_settings.config"))
+
+
+def test_fatiar_aplica_brim_na_base_pequena(entrada, config, bambu):
+    r = ft.processar(entrada, config, bambu, executar=executor())
+
+    assert r["ajustes"]["chaves"]["brim_type"] == "outer_only"
+    assert r["ajustes"]["intencao"] == "padrao"
+    assert _projeto_fatiado(entrada)["brim_width"] == "5"
+
+
+def test_sem_ajustes_e_o_projeto_de_antes(entrada, config, bambu):
+    r = ft.processar(entrada, config, bambu, ajustar=False, executar=executor())
+
+    assert "ajustes" not in r
+    assert "brim_type" not in _projeto_fatiado(entrada)
+
+
+def test_rapido_troca_para_0_24_e_avisa_relevo(entrada, config, bambu, perfis_bbl):
+    for nome, camada in (("0.12mm Fine @BBL A1", "0.12"), ("0.24mm Draft @BBL A1", "0.24")):
+        (perfis_bbl / "process" / f"{nome}.json").write_text(json.dumps(
+            {"name": nome, "inherits": "pbase", "layer_height": camada}), encoding="utf-8")
+    config["bambu_studio"]["processo"] = "0.12mm Fine @BBL A1"
+
+    r = ft.processar(entrada, config, bambu, intencao="rapido", executar=executor())
+
+    assert r["ajustes"]["processo"] == "0.24mm Draft @BBL A1"
+    assert r["camada_mm"] == 0.24
+    assert _projeto_fatiado(entrada)["initial_layer_print_height"] == "0.48"
+    assert any("Camada de 0.24 mm" in a and "2.0" in a for a in r["avisos"])
+
+
+def test_rapido_sem_o_perfil_usa_o_configurado_e_avisa(entrada, config, bambu, perfis_bbl):
+    (perfis_bbl / "process" / "fina_bbl.json").write_text(json.dumps(
+        {"name": "0.12mm Fine @BBL A1", "inherits": "pbase", "layer_height": "0.12"}),
+        encoding="utf-8")
+    config["bambu_studio"]["processo"] = "0.12mm Fine @BBL A1"
+
+    r = ft.processar(entrada, config, bambu, intencao="rapido", executar=executor())
+
+    assert r["ajustes"]["processo"] == "0.12mm Fine @BBL A1"
+    assert any("não existe nesta instalação" in a for a in r["avisos"])
+
+
+def test_intencao_invalida_no_fatiar(entrada, config, bambu):
+    with pytest.raises(ValueError, match="--intencao"):
+        ft.processar(entrada, config, bambu, intencao="turbo", executar=executor())
