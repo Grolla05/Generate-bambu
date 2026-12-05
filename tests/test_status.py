@@ -3,6 +3,8 @@
 import json
 import os
 import sys
+import threading
+import time
 from pathlib import Path
 
 import config as cfg
@@ -36,8 +38,9 @@ PUSHALL = {
 class ClienteFalso:
     """Imita o paho: conecta na hora e responde o pushall."""
 
-    def __init__(self, recusar=False):
+    def __init__(self, recusar=False, carga=None):
         self.recusar = recusar
+        self.carga = carga or PUSHALL
         self.publicados = []
         self.assinados = []
         self.on_connect = self.on_message = None
@@ -69,7 +72,7 @@ class ClienteFalso:
 
     def publish(self, topico, carga):
         self.publicados.append((topico, json.loads(carga)))
-        mensagem = type("M", (), {"payload": json.dumps(PUSHALL).encode()})()
+        mensagem = type("M", (), {"payload": json.dumps(self.carga).encode()})()
         self.on_message(self, None, mensagem)
 
 
@@ -194,3 +197,49 @@ def test_formato_real_da_a1():
 
     assert r["fase"]
     assert r["bandejas"]
+
+
+PUSHALL_SEM_AMS = {"print": {k: v for k, v in PUSHALL["print"].items() if k != "ams"}}
+
+
+def test_sem_ams_responde_sem_esperar_o_timeout():
+    cliente = ClienteFalso(carga=PUSHALL_SEM_AMS)
+    inicio = time.monotonic()
+
+    r = st.ler("192.0.2.1", "S", "x", timeout=5, espera_ams=0.05, fabrica=lambda: cliente)
+
+    assert time.monotonic() - inicio < 2
+    assert r["fase"] == "IDLE"
+    assert r["bandejas"] == []
+    assert r["ams"] is False
+
+
+def test_com_ams_marca_ams_verdadeiro():
+    r = st.ler("192.0.2.1", "S", "x", espera_ams=5, fabrica=ClienteFalso)
+
+    assert r["ams"] is True
+    assert len(r["bandejas"]) == 4
+
+
+def test_acompanhar_avisa_a_fase_sem_ams():
+    fases, avisou = [], threading.Event()
+
+    def acompanhar(estado):
+        fases.append(estado)
+        avisou.set()
+
+    # --acompanhar não retorna sozinho: roda numa thread que morre com o teste.
+    threading.Thread(target=st.ler, daemon=True, args=("192.0.2.1", "S", "x"), kwargs={
+        "acompanhar": acompanhar, "espera_ams": 0.05,
+        "fabrica": lambda: ClienteFalso(carga=PUSHALL_SEM_AMS),
+    }).start()
+
+    assert avisou.wait(2)
+    assert [(f["fase"], f["ams"]) for f in fases] == [("IDLE", False)]
+
+
+def test_conferir_sem_ams_da_um_aviso_so():
+    slots = [{"slot": 1, "material": "PLA", "cor": "#E8B647"},
+             {"slot": 2, "material": "PLA", "cor": "#1A73E8"}]
+
+    assert st.conferir_ams([], slots) == ["sem AMS: confira o carretel externo à mão"]

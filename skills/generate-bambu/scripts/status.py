@@ -10,7 +10,8 @@ pausar nem cancelar impressão. Só rode com pedido do usuário.
 
 Exige paho-mqtt (`pip install -r requirements-lan.txt`). O resto é stdlib. Protocolo
 conferido numa A1 real com AMS Lite: a A1 só manda deltas em `print.*`, e o estado
-completo vem na resposta ao `pushall`.
+completo vem na resposta ao `pushall`. Sem AMS (carretel externo) o bloco `ams` não vem:
+o estado sai com `"ams": false` e `bandejas: []`.
 """
 
 import argparse
@@ -27,6 +28,8 @@ import config as cfg
 PORTA = 8883
 USUARIO = "bblp"
 TIMEOUT_S = 15.0
+# Sem AMS (carretel externo) o bloco `ams` nunca chega: espera só isso por ele.
+ESPERA_AMS_S = 2.0
 PUSHALL = {"pushing": {"sequence_id": "0", "command": "pushall", "version": 1, "push_target": 1}}
 SLOTS_POR_UNIDADE = 4
 NENHUMA = 255
@@ -122,6 +125,7 @@ class Acumulador:
             "erro": _inteiro(b.get("print_error")) or 0,
             "bico": _numero(b.get("nozzle_temper")),
             "mesa": _numero(b.get("bed_temper")),
+            "ams": isinstance(b.get("ams"), dict),
             "bandejas": self._bandejas(),
         }
 
@@ -132,6 +136,8 @@ def _distancia(a, b):
 
 def conferir_ams(bandejas, slots):
     """Avisos do que não bate. slots: [{"slot": 1, "material": "PLA", "cor": "#RRGGBB"}]."""
+    if not bandejas:
+        return ["sem AMS: confira o carretel externo à mão"]
     por_slot = {b["slot"]: b for b in bandejas}
     avisos = []
     for s in slots:
@@ -184,11 +190,18 @@ def credenciais(config, codigo):
     return config["impressora"]["host"], config["impressora"]["serial"], codigo
 
 
-def ler(host, serial, codigo, *, acompanhar=None, timeout=TIMEOUT_S, fabrica=_paho):
-    """Conecta, pede o estado e devolve. Com `acompanhar`, chama-o a cada mudança de fase."""
+def ler(host, serial, codigo, *, acompanhar=None, timeout=TIMEOUT_S, espera_ams=ESPERA_AMS_S,
+        fabrica=_paho):
+    """Conecta, pede o estado e devolve. Com `acompanhar`, chama-o a cada mudança de fase.
+
+    O estado fica pronto com o `gcode_state`. Se o `ams` não veio junto, espera mais
+    `espera_ams` por ele: impressora sem AMS nunca manda o bloco.
+    """
     acumulador = Acumulador()
     pronto, recusado = threading.Event(), {}
     fase_vista = {}
+    trava = threading.Lock()
+    espera = {}
     relatorio = f"device/{serial}/report"
     pedido = f"device/{serial}/request"
 
@@ -207,13 +220,30 @@ def ler(host, serial, codigo, *, acompanhar=None, timeout=TIMEOUT_S, fabrica=_pa
             return
         if not isinstance(conteudo, dict):
             return
-        acumulador.aplicar(conteudo)
-        if acumulador.bruto.get("gcode_state") and acumulador.bruto.get("ams"):
-            pronto.set()
-            fase = acumulador.bruto["gcode_state"]
-            if acompanhar and fase != fase_vista.get("fase"):
-                fase_vista["fase"] = fase
-                acompanhar(acumulador.estado())
+        with trava:
+            acumulador.aplicar(conteudo)
+            if not acumulador.bruto.get("gcode_state"):
+                return
+            if acumulador.bruto.get("ams") or pronto.is_set():
+                ficar_pronto()
+            elif "timer" not in espera:
+                espera["timer"] = threading.Timer(espera_ams, ao_fim_da_espera)
+                espera["timer"].daemon = True
+                espera["timer"].start()
+
+    def ao_fim_da_espera():
+        with trava:
+            ficar_pronto()
+
+    def ficar_pronto():
+        """Chamado com a trava: marca pronto e avisa mudança de fase."""
+        if "timer" in espera:
+            espera["timer"].cancel()
+        pronto.set()
+        fase = acumulador.bruto["gcode_state"]
+        if acompanhar and fase != fase_vista.get("fase"):
+            fase_vista["fase"] = fase
+            acompanhar(acumulador.estado())
 
     cliente = fabrica()
     cliente.username_pw_set(USUARIO, codigo)
@@ -234,8 +264,11 @@ def ler(host, serial, codigo, *, acompanhar=None, timeout=TIMEOUT_S, fabrica=_pa
             raise ErroStatus(f"A impressora recusou a conexão: {recusado['motivo']}")
         if acompanhar:
             threading.Event().wait()  # até Ctrl+C
-        return acumulador.estado()
+        with trava:
+            return acumulador.estado()
     finally:
+        if "timer" in espera:
+            espera["timer"].cancel()
         cliente.loop_stop()
         cliente.disconnect()
 
