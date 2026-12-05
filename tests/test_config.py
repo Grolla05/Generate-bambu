@@ -141,20 +141,112 @@ def test_access_code_fica_fora_da_config(tmp_path):
     arquivo = tmp_path / "config.json"
     cfg.definir("impressora.serial", "ABC", arquivo)
 
-    cfg.gravar_access_code("fixture-codigo", arquivo)
+    cfg.gravar_access_code("Fx12ab34", arquivo)
 
-    assert "fixture-codigo" not in arquivo.read_text(encoding="utf-8")
-    assert "fixture-codigo" not in json.dumps(cfg.mostrar(arquivo))
+    assert "Fx12ab34" not in arquivo.read_text(encoding="utf-8")
+    assert "Fx12ab34" not in json.dumps(cfg.mostrar(arquivo))
     assert cfg.mostrar(arquivo)["access_code_definido"] is True
-    assert cfg.access_code(arquivo) == "fixture-codigo"
+    assert cfg.access_code(arquivo) == "Fx12ab34"
 
 
 def test_access_code_do_ambiente_vence(tmp_path, monkeypatch):
     arquivo = tmp_path / "config.json"
-    cfg.gravar_access_code("do-arquivo", arquivo)
-    monkeypatch.setenv("BAMBU_ACCESS_CODE", "do-ambiente")
+    cfg.gravar_access_code("arquivo1", arquivo)
+    monkeypatch.setenv("BAMBU_ACCESS_CODE", "ambiente1")
 
-    assert cfg.access_code(arquivo) == "do-ambiente"
+    assert cfg.access_code(arquivo) == "ambiente1"
+
+
+class CofreFalso:
+    """Imita a API do keyring num dict em memória."""
+
+    def __init__(self, falhar=False):
+        self.senhas, self.falhar = {}, falhar
+
+    def get_password(self, servico, usuario):
+        if self.falhar:
+            raise RuntimeError("sem backend")
+        return self.senhas.get((servico, usuario))
+
+    def set_password(self, servico, usuario, senha):
+        if self.falhar:
+            raise RuntimeError("sem backend")
+        self.senhas[(servico, usuario)] = senha
+
+
+@pytest.fixture
+def cofre(monkeypatch):
+    falso = CofreFalso()
+    monkeypatch.setattr(cfg, "keyring", falso)
+    return falso
+
+
+def test_access_code_vai_para_o_cofre(tmp_path, cofre):
+    arquivo = tmp_path / "config.json"
+
+    assert cfg.gravar_access_code("Ab12Cd34", arquivo) == "cofre"
+
+    assert cofre.senhas == {("generate-bambu", "access_code"): "Ab12Cd34"}
+    assert not cfg.caminho_segredos(arquivo).exists()
+    assert cfg.origem_access_code(arquivo) == ("cofre", "Ab12Cd34")
+    assert cfg.mostrar(arquivo)["access_code_origem"] == "cofre"
+
+
+def test_ir_para_o_cofre_tira_o_codigo_do_arquivo(tmp_path, cofre):
+    arquivo = tmp_path / "config.json"
+    segredos = cfg.caminho_segredos(arquivo)
+    segredos.write_text('{"access_code": "Velho123", "outro": 1}', encoding="utf-8")
+
+    cfg.gravar_access_code("Novo1234", arquivo)
+
+    assert json.loads(segredos.read_text(encoding="utf-8")) == {"outro": 1}
+    assert cfg.access_code(arquivo) == "Novo1234"
+
+
+def test_cofre_quebrado_cai_no_arquivo(tmp_path, monkeypatch):
+    monkeypatch.setattr(cfg, "keyring", CofreFalso(falhar=True))
+    arquivo = tmp_path / "config.json"
+
+    assert cfg.gravar_access_code("Ab12Cd34", arquivo) == "arquivo"
+    assert cfg.origem_access_code(arquivo) == ("arquivo", "Ab12Cd34")
+
+
+def test_sem_keyring_grava_no_arquivo(tmp_path):
+    arquivo = tmp_path / "config.json"
+
+    assert cfg.gravar_access_code("Ab12Cd34", arquivo) == "arquivo"
+    assert cfg.mostrar(arquivo)["access_code_origem"] == "arquivo"
+
+
+def test_ambiente_vence_o_cofre(tmp_path, cofre, monkeypatch):
+    arquivo = tmp_path / "config.json"
+    cfg.gravar_access_code("Ab12Cd34", arquivo)
+    monkeypatch.setenv("BAMBU_ACCESS_CODE", "ambiente1")
+
+    assert cfg.origem_access_code(arquivo) == ("ambiente", "ambiente1")
+
+
+def test_sem_codigo_em_lugar_nenhum(tmp_path, cofre):
+    assert cfg.origem_access_code(tmp_path / "config.json") == (None, None)
+    assert cfg.mostrar(tmp_path / "config.json")["access_code_definido"] is False
+
+
+@pytest.mark.parametrize("ruim", ["", "   ", "1234567", "123456789", "ab12-cd3", None])
+def test_access_code_invalido_e_recusado(tmp_path, ruim):
+    arquivo = tmp_path / "config.json"
+
+    with pytest.raises(ValueError, match="8 letras ou números"):
+        cfg.gravar_access_code(ruim, arquivo)
+
+    assert not cfg.caminho_segredos(arquivo).exists()
+
+
+def test_comando_codigo_invalido_sai_com_2(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("GENERATE_BAMBU_CONFIG", str(tmp_path / "config.json"))
+    monkeypatch.setattr(cfg.getpass, "getpass", lambda _: "123")
+
+    assert cfg.main(["codigo"]) == 2
+    assert "8 letras" in capsys.readouterr().err
 
 
 def test_config_com_bom_e_lida(tmp_path):
@@ -166,12 +258,12 @@ def test_config_com_bom_e_lida(tmp_path):
 
 def test_comando_codigo_nao_ecoa(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("GENERATE_BAMBU_CONFIG", str(tmp_path / "config.json"))
-    monkeypatch.setattr(cfg.getpass, "getpass", lambda _: " fixture-codigo ")
+    monkeypatch.setattr(cfg.getpass, "getpass", lambda _: " Fx12ab34 ")
 
     assert cfg.main(["codigo"]) == 0
 
-    assert "fixture-codigo" not in capsys.readouterr().out
-    assert cfg.access_code() == "fixture-codigo"
+    assert "Fx12ab34" not in capsys.readouterr().out
+    assert cfg.access_code() == "Fx12ab34"
 
 
 def test_nenhum_segredo_ou_config_local_versionado():

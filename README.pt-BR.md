@@ -348,7 +348,7 @@ A configuração fica em `~/.generate-bambu/config.json`, fora da skill, porque 
 python skills/generate-bambu/scripts/config.py definir pasta_saida "D:/Impressao3D"
 ```
 
-O access code da impressora só é necessário para `status.py`. Rode `config.py codigo` você mesmo, no terminal, para ele não passar pela conversa.
+O access code da impressora só é necessário para `status.py`. Rode `config.py codigo` você mesmo, no terminal, para ele não passar pela conversa. Com `pip install keyring` o código vai para o cofre do sistema (Credential Manager do Windows); sem ele, para `~/.generate-bambu/segredos.json`. `BAMBU_ACCESS_CODE` vence os dois.
 
 | O quê | Padrão | Observação |
 |---|---|---|

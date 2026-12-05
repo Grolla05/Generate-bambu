@@ -2,8 +2,9 @@
 
 Atualizar o plugin troca a pasta da skill inteira: por isso tudo vive em
 ~/.generate-bambu/ (ou no arquivo de GENERATE_BAMBU_CONFIG). O access code da
-impressora fica à parte, em segredos.json, para que ler ou mostrar a configuração
-nunca exponha o código.
+impressora fica à parte, para que ler ou mostrar a configuração nunca exponha o
+código: no cofre do sistema (Credential Manager do Windows) quando a biblioteca
+`keyring` está instalada, senão em segredos.json. BAMBU_ACCESS_CODE vence os dois.
 
     python config.py mostrar
     python config.py definir bambu_studio.exe "D:/Bambu Studio/bambu-studio.exe"
@@ -13,7 +14,7 @@ nunca exponha o código.
 O contexto de quem usa (negócio, licenças, onde registrar) fica em perfil.md, na mesma
 pasta, e nunca no repositório.
 
-Stdlib pura.
+Stdlib pura; `keyring` é opcional.
 """
 
 import argparse
@@ -21,8 +22,16 @@ import copy
 import getpass
 import json
 import os
+import re
 import sys
 from pathlib import Path
+
+try:  # Opcional: sem ela o código fica em segredos.json, como antes.
+    import keyring
+except ImportError:
+    keyring = None
+
+COFRE_SERVICO, COFRE_USUARIO = "generate-bambu", "access_code"
 
 # Só a A1 imprimiu de verdade. As outras foram conferidas até o fatiamento.
 MAQUINA_TESTADA = "A1"
@@ -187,18 +196,70 @@ def limites_maquina(caminho=None):
     )
 
 
-def access_code(caminho=None):
+def _ler_cofre():
+    if keyring is None:
+        return None
+    try:
+        return keyring.get_password(COFRE_SERVICO, COFRE_USUARIO)
+    except Exception:  # backend ausente ou travado: cai no arquivo
+        return None
+
+
+def _gravar_cofre(codigo):
+    if keyring is None:
+        return False
+    try:
+        keyring.set_password(COFRE_SERVICO, COFRE_USUARIO, codigo)
+    except Exception:  # sem backend usável: grava no arquivo
+        return False
+    return True
+
+
+def origem_access_code(caminho=None):
+    """(origem, código): origem é "ambiente", "cofre", "arquivo" ou None."""
     env = os.environ.get("BAMBU_ACCESS_CODE")
     if env:
-        return env
+        return "ambiente", env
+    cofre = _ler_cofre()
+    if cofre:
+        return "cofre", cofre
     arquivo = caminho_segredos(caminho)
-    if not arquivo.is_file():
-        return None
-    return _ler_json(arquivo).get("access_code")
+    codigo = _ler_json(arquivo).get("access_code") if arquivo.is_file() else None
+    return ("arquivo", codigo) if codigo else (None, None)
+
+
+def access_code(caminho=None):
+    return origem_access_code(caminho)[1]
+
+
+def validar_access_code(codigo):
+    """O access code da Bambu tem 8 letras ou números (tela da impressora)."""
+    codigo = (codigo or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9]{8}", codigo):
+        raise ValueError(
+            "access code inválido: são 8 letras ou números, como aparece na tela da impressora"
+        )
+    return codigo
 
 
 def gravar_access_code(codigo, caminho=None):
-    _gravar(caminho_segredos(caminho), {"access_code": codigo})
+    """Grava no cofre do sistema se der, senão em segredos.json. Devolve a origem usada.
+
+    Indo para o cofre, o código antigo sai de segredos.json para não ficar em texto puro.
+    """
+    codigo = validar_access_code(codigo)
+    arquivo = caminho_segredos(caminho)
+    if _gravar_cofre(codigo):
+        if arquivo.is_file():
+            segredos = _ler_json(arquivo)
+            if segredos.pop("access_code", None) is not None:
+                if segredos:
+                    _gravar(arquivo, segredos)
+                else:
+                    arquivo.unlink()
+        return "cofre"
+    _gravar(arquivo, {"access_code": codigo})
+    return "arquivo"
 
 
 def perfil(caminho=None):
@@ -207,11 +268,13 @@ def perfil(caminho=None):
 
 
 def mostrar(caminho=None):
+    origem, codigo = origem_access_code(caminho)
     return {
         "arquivo": str(caminho or caminho_config()),
         "config": carregar(caminho),
         "perfil": perfil(caminho),
-        "access_code_definido": bool(access_code(caminho)),
+        "access_code_definido": bool(codigo),
+        "access_code_origem": origem,
     }
 
 
@@ -243,8 +306,16 @@ def main(argv=None):
         print(erro, file=sys.stderr)
         return 2
     if args.comando == "codigo":
-        gravar_access_code(getpass.getpass("Access code da impressora: ").strip())
-        print(f"Gravado em {caminho_segredos()}")
+        try:
+            destino = gravar_access_code(getpass.getpass("Access code da impressora: "))
+        except ValueError as erro:
+            print(erro, file=sys.stderr)
+            return 2
+        if destino == "cofre":
+            print("Gravado no cofre de credenciais do sistema (keyring).")
+        else:
+            print(f"Gravado em {caminho_segredos()}"
+                  " (instale `keyring` para guardar no cofre do sistema)")
         return 0
     try:
         dados = mostrar()
