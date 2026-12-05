@@ -79,7 +79,7 @@ flowchart LR
 - The whole part fits in **250 × 250 × 250 mm** (Bambu Lab A1)
 - At most **4 color slots** (AMS Lite)
 - **No interference** between bodies and no default Fusion color
-- Minimum thicknesses and overhangs checked against the A1 FDM rules
+- Minimum thicknesses, floating bodies, overhangs and small bases checked by `validar.py` against the A1 FDM rules
 
 ### 🧱 Base parts
 
@@ -315,6 +315,7 @@ Generate-bambu/
 │           ├── config.py           # local configuration and access code
 │           ├── diagnostico.py      # what is ready on this machine
 │           ├── detectar_modeladores.py  # which modeler to use
+│           ├── validar.py          # printability: thin walls, floating bodies, overhangs
 │           ├── fatiar.py           # slices through the Bambu Studio CLI
 │           ├── projeto_bambu.py    # builds the native project
 │           ├── perfis.py           # resolves the installed profiles
