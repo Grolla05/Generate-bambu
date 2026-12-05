@@ -322,6 +322,7 @@ Generate-bambu/
 │           ├── boas_praticas.py    # profile and slicer settings from intent and geometry
 │           ├── slicers/            # OrcaSlicer (same flow), PrusaSlicer and Cura (G-code)
 │           ├── projeto_bambu.py    # builds the native project
+│           ├── miniatura.py        # top-view PNG thumbnail, stdlib only
 │           ├── perfis.py           # resolves the installed profiles
 │           ├── bambu_3mf.py        # reads time and grams from the sliced file
 │           ├── registro.py         # local log of every sliced part

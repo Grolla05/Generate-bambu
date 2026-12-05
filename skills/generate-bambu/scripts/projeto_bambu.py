@@ -14,6 +14,8 @@ import uuid
 import zipfile
 from xml.sax.saxutils import quoteattr
 
+import miniatura
+
 MARGEM_MM = 3.0
 # A torre de purga mora no canto de cima à esquerda: x até 60 e do y dela até o fim da mesa.
 TORRE_X_MM = 60.0
@@ -43,6 +45,20 @@ _RELS = (
     'Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>'
 )
 _OBJETOS = "/3D/Objects/object_1.model"
+# Raiz do pacote: modelo + miniaturas (padrão OPC e as capas que o Bambu Studio lê).
+_RELS_RAIZ = (
+    '<?xml version="1.0" encoding="UTF-8"?>\n'
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+    '<Relationship Target="/3D/3dmodel.model" Id="rel-1" '
+    'Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>'
+    '<Relationship Target="/Metadata/plate_1.png" Id="rel-2" '
+    'Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/thumbnail"/>'
+    '<Relationship Target="/Metadata/plate_1.png" Id="rel-4" '
+    'Type="http://schemas.bambulab.com/package/2021/cover-thumbnail-middle"/>'
+    '<Relationship Target="/Metadata/plate_1_small.png" Id="rel-5" '
+    'Type="http://schemas.bambulab.com/package/2021/cover-thumbnail-small"/>'
+    '</Relationships>'
+)
 
 
 class ErroPeca(ValueError):
@@ -199,7 +215,9 @@ def _model_settings(slots, pai, nome, copias=1, extrusores=None):
         '    <metadata key="extruder" value="1"/>\n' + "\n".join(partes) + "\n  </object>\n"
         '  <plate>\n    <metadata key="plater_id" value="1"/>\n'
         '    <metadata key="plater_name" value=""/>\n'
-        '    <metadata key="locked" value="false"/>\n' + instancias + "  </plate>\n</config>"
+        '    <metadata key="locked" value="false"/>\n'
+        '    <metadata key="thumbnail_file" value="Metadata/plate_1.png"/>\n'
+        + instancias + "  </plate>\n</config>"
     )
 
 
@@ -217,10 +235,12 @@ def gravar_projeto(slots, saida, configuracao, nome, versao, posicao, extrusores
     centros = [(x0 + (xmax - xmin) / 2, y0 + (ymax - ymin) / 2) for x0, y0 in posicoes]
     with zipfile.ZipFile(saida, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("[Content_Types].xml", _CONTENT_TYPES)
-        z.writestr("_rels/.rels", _RELS.format("/3D/3dmodel.model"))
+        z.writestr("_rels/.rels", _RELS_RAIZ)
         z.writestr("3D/3dmodel.model", _modelo_raiz(n, pai, centros, versao))
         z.writestr("3D/_rels/3dmodel.model.rels", _RELS.format(_OBJETOS))
         z.writestr(_OBJETOS.lstrip("/"), _modelo_objetos(slots, -cx, -cy, -zmin))
         z.writestr("Metadata/model_settings.config",
                    _model_settings(slots, pai, nome, len(centros), extrusores))
         z.writestr("Metadata/project_settings.config", json.dumps(configuracao, indent=1))
+        for caminho, dados in miniatura.arquivos(slots).items():
+            z.writestr(caminho, dados)

@@ -125,7 +125,7 @@ def test_so_sobra_o_fatiado_na_pasta(entrada, config, bambu):
     ft.processar(entrada, config, bambu, executar=executor())
 
     pasta = entrada.parent / "_fatiados" / "chaveiro"
-    assert [p.name for p in pasta.iterdir()] == ["chaveiro.gcode.3mf"]
+    assert sorted(p.name for p in pasta.iterdir()) == ["chaveiro.gcode.3mf", "chaveiro.png"]
 
 
 def test_comando_fatia_so_a_placa_um_sem_rearranjar(entrada, config, bambu):

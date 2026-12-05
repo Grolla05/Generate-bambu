@@ -30,10 +30,12 @@ Validado no Bambu Studio 02.08.03.66. O CLI grava `result.json` (`return_code`,
 
 import argparse
 import json
+import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import zipfile
 from datetime import datetime
 from pathlib import Path
 
@@ -44,6 +46,7 @@ import boas_praticas  # noqa: E402
 import config as cfg  # noqa: E402
 import cores as paleta  # noqa: E402
 import diagnostico  # noqa: E402
+import miniatura  # noqa: E402
 import perfis  # noqa: E402
 import projeto_bambu  # noqa: E402
 import registro  # noqa: E402
@@ -171,6 +174,36 @@ def _mover_fatiado(arquivo, destino, nome, avisos):
             ) from erro_alt
         avisos.append(f"{final.name} estava travado ({erro}); gravado como {alternativo.name}")
         return alternativo
+
+
+def garantir_miniatura(fatiado, slots, avisos):
+    """Põe a miniatura no fatiado se o CLI não a regravou, e salva o PNG ao lado.
+
+    Devolve o caminho do PNG (para a nota do registro) ou None se não deu.
+    """
+    fatiado = Path(fatiado)
+    try:
+        imagens = miniatura.arquivos(slots)
+        with zipfile.ZipFile(fatiado) as z:
+            faltam = {k: v for k, v in imagens.items() if k not in z.namelist()}
+        if faltam:
+            temporario = fatiado.with_name(fatiado.name + ".tmp")
+            try:
+                with zipfile.ZipFile(fatiado) as velho, \
+                        zipfile.ZipFile(temporario, "w", zipfile.ZIP_DEFLATED) as novo:
+                    for item in velho.infolist():
+                        novo.writestr(item, velho.read(item.filename))
+                    for caminho, dados in faltam.items():
+                        novo.writestr(caminho, dados)
+                os.replace(temporario, fatiado)
+            finally:
+                temporario.unlink(missing_ok=True)
+        png = fatiado.with_name(fatiado.name.removesuffix(".gcode.3mf") + ".png")
+        png.write_bytes(imagens["Metadata/plate_1.png"])
+        return str(png)
+    except (OSError, ValueError, zipfile.BadZipFile) as erro:
+        avisos.append(f"Miniatura não gravada: {erro}")
+        return None
 
 
 def ler_materiais(texto):
@@ -362,6 +395,7 @@ def processar(entrada, config, bambu, *, copias=1, maximo=False, ams=False, mate
             medidas = _dimensoes(resultado)
             conferir(resumo, medidas, esperado, float(configuracao["layer_height"]), slots)
             final = _mover_fatiado(arquivo, destino, entrada.stem, avisos)
+            png = garantir_miniatura(final, slots, avisos)
             por_filamento = {f.slot: f for f in resumo.filamentos}
             usados = [por_filamento.get(e) for e in extrusores]
             if None in usados:  # slice_info sem id: cai na ordem, como antes do --ams
@@ -382,6 +416,7 @@ def processar(entrada, config, bambu, *, copias=1, maximo=False, ams=False, mate
                 "dimensoes_mm": medidas[0] if medidas else esperado,
                 "filamentos": filamentos,
                 "avisos": avisos + list(resumo.avisos),
+                "miniatura": png,
             }
             if ajustar and (aplicadas or intencao != "padrao"):
                 relatorio["ajustes"] = {"intencao": intencao, "processo": secao["processo"],

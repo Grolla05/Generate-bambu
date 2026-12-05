@@ -322,6 +322,7 @@ Generate-bambu/
 │           ├── boas_praticas.py    # perfil e ajustes do slicer pela intenção e pela geometria
 │           ├── slicers/            # OrcaSlicer (mesmo fluxo), PrusaSlicer e Cura (G-code)
 │           ├── projeto_bambu.py    # monta o projeto nativo
+│           ├── miniatura.py        # miniatura PNG vista de cima, só stdlib
 │           ├── perfis.py           # resolve os perfis instalados
 │           ├── bambu_3mf.py        # lê tempo e gramas do fatiado
 │           ├── registro.py         # registro local de cada peça fatiada

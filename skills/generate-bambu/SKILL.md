@@ -308,7 +308,7 @@ seguirem múltiplos da camada), fatia, grava em
 registro local. Ele não fala com a impressora.
 
 O JSON traz `tempo_s`, `peso_g`, `camadas`, `camada_mm`, `dimensoes_mm`,
-`filamentos` e `avisos`; no lote, também `copias` e `por_unidade` (tempo, peso e
+`filamentos`, `avisos` e `miniatura`; no lote, também `copias` e `por_unidade` (tempo, peso e
 gramas por cópia). Compare `dimensoes_mm` com o que o modelador mostrou. Se o
 script achar divergência de camada, de filamentos ou de dimensões, ele sai com
 erro, e o erro é real: corrija a causa.
@@ -372,7 +372,9 @@ Windows e, se `notificacao.telegram_chat_id` estiver configurado e o token em
 
 ## Depois: registrar
 
-O `fatiar.py` já anotou a peça em `~/.generate-bambu/registro.jsonl`, e o relatório
+O `fatiar.py` já anotou a peça em `~/.generate-bambu/registro.jsonl`. A
+`miniatura` do relatório (PNG vista de cima, ao lado do fatiado) é a mesma prévia que
+o Bambu Studio e o Bambu Handy mostram: use-a na nota do registro, se houver. O relatório
 traz `registro.id`. Refatiar o mesmo arquivo mantém o mesmo id; outra peça com o mesmo
 nome em outra pasta ganha id novo. Para forçar um id, passe `--id A07`. Quem fatiou à mão pelo plano B anota com
 `python scripts/registro.py adicionar <fatiado>`.
