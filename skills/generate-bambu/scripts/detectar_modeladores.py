@@ -81,6 +81,21 @@ def uso_blender():
     return max((os.path.getmtime(a) for a in arquivos), default=None)
 
 
+PASTAS_FUSION_SEM_USUARIO = {"UnknownUser", "CER_AutoPop", "CrashRecovery", "Electron"}
+
+
+def uso_fusion():
+    """Data do item mais novo nas pastas de usuário (um id por conta Autodesk)."""
+    base = os.environ.get("LOCALAPPDATA")
+    if not base:
+        return None
+    raiz = Path(base, "Autodesk/Autodesk Fusion 360")
+    usuarios = [p for p in glob.glob(str(raiz / "*"))
+                if os.path.isdir(p) and Path(p).name not in PASTAS_FUSION_SEM_USUARIO]
+    itens = [i for u in usuarios for i in glob.glob(str(Path(u, "*")))]
+    return max((os.path.getmtime(i) for i in itens), default=None)
+
+
 def escolher(fusion, blender, tipo, preferido=None, fusion_conectado=False, usos=None):
     """Devolve {modelador, motivo, perguntar}. modelador None quer dizer: pare ou pergunte."""
     usos = usos or {}
@@ -134,7 +149,7 @@ def main(argv=None):
         "blender": {"exe": blender},
         "escolha": escolher(bool(fusion), bool(blender), args.tipo,
                             config["modelador"]["preferido"], conectado,
-                            {"blender": uso_blender()}),
+                            {"fusion": uso_fusion(), "blender": uso_blender()}),
     })
     return 0
 
