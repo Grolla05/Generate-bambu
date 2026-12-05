@@ -104,9 +104,9 @@ def _vetores_de_filamento(filamentos):
     return vetores
 
 
-def config_projeto(pasta, bambu, cores, versao, y_torre):
+def config_projeto(pasta, bambu, cores, versao, y_torre, filamentos=None):
     """Config do projeto para N filamentos. `bambu` é a seção bambu_studio da configuração."""
-    return com_torre(config_base(pasta, bambu, cores, versao), y_torre)
+    return com_torre(config_base(pasta, bambu, cores, versao, filamentos), y_torre)
 
 
 def com_torre(base, y_torre):
@@ -114,15 +114,23 @@ def com_torre(base, y_torre):
     return {**base, "wipe_tower_y": [str(y_torre)] * 2}
 
 
-def config_base(pasta, bambu, cores, versao):
-    """Tudo o que não depende da posição da torre: monte uma vez antes das tentativas."""
+def config_base(pasta, bambu, cores, versao, filamentos=None):
+    """Tudo o que não depende da posição da torre: monte uma vez antes das tentativas.
+
+    `filamentos`: nome do perfil de filamento de cada slot; padrão, o `filamento_padrao`
+    em todos.
+    """
     impressora, processo = bambu["impressora"], bambu["processo"]
-    filamento = resolver(pasta, "filament", bambu["filamento_padrao"])
     n = len(cores)
+    nomes = list(filamentos or [bambu["filamento_padrao"]] * n)
+    if len(nomes) != n:
+        raise ValueError(f"{len(nomes)} perfis de filamento para {n} cores")
+    resolvidos = {nome: resolver(pasta, "filament", nome) for nome in dict.fromkeys(nomes)}
+    por_slot = [resolvidos[nome] for nome in nomes]
     config = {
         **resolver(pasta, "machine", impressora),
         **resolver(pasta, "process", processo),
-        **_vetores_de_filamento([filamento] * n),
+        **_vetores_de_filamento(por_slot),
     }
     for chave in _FORA_DO_PROJETO:
         config.pop(chave, None)
@@ -138,8 +146,8 @@ def config_base(pasta, bambu, cores, versao):
         "print_settings_id": processo,
         "print_compatible_printers": [impressora],
         "curr_bed_type": bambu["mesa"],
-        "filament_settings_id": [bambu["filamento_padrao"]] * n,
-        "filament_ids": [filamento.get("filament_id", "")] * n,
+        "filament_settings_id": nomes,
+        "filament_ids": [f.get("filament_id", "") for f in por_slot],
         "filament_colour": list(cores),
         "filament_self_index": [str(i + 1) for i in range(n)],
         "flush_volumes_vector": ["140", "140"] * n,
@@ -150,3 +158,40 @@ def config_base(pasta, bambu, cores, versao):
         "wipe_tower_x": ["15", "15"],
     })
     return config
+
+
+_TEMPERATURA_DA_MESA = {
+    "Textured PEI Plate": "textured_plate_temp",
+    "Cool Plate": "cool_plate_temp",
+    "Engineering Plate": "eng_plate_temp",
+    "High Temp Plate": "hot_plate_temp",
+}
+
+
+def _primeiro(valor):
+    return valor[0] if isinstance(valor, list) and valor else valor
+
+
+def combinacoes(pasta, nomes, mesa="Textured PEI Plate"):
+    """Avisos de mistura ruim de filamentos na mesma peça. Não bloqueia."""
+    perfis_ = [resolver(pasta, "filament", nome) for nome in dict.fromkeys(nomes)]
+    tipos = {str(_primeiro(p.get("filament_type")) or "").upper() for p in perfis_}
+    avisos = []
+    if "PLA" in tipos and "PETG" in tipos:
+        avisos.append("PLA e PETG na mesma peça quase não grudam um no outro: deixe as cores "
+                      "lado a lado em vez de empilhadas, ou use um material só.")
+    if "TPU" in tipos:
+        avisos.append("TPU pelo AMS/AMS Lite não é recomendado (enrosca no caminho): use o "
+                      "carretel externo, com TPU como cor única.")
+    chave = _TEMPERATURA_DA_MESA.get(mesa, "hot_plate_temp")
+    temperaturas = {}
+    for p in perfis_:
+        try:
+            temperaturas[p.get("name")] = float(_primeiro(p.get(chave)))
+        except (TypeError, ValueError):
+            continue
+    if temperaturas and max(temperaturas.values()) - min(temperaturas.values()) > 15:
+        faixa = ", ".join(f"{n} {t:.0f} °C" for n, t in temperaturas.items())
+        avisos.append(f"Temperaturas de mesa muito diferentes ({faixa}): a primeira camada "
+                      "de algum material vai sofrer.")
+    return avisos

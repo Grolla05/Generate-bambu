@@ -16,7 +16,8 @@
     "impressora": "Bambu Lab A1 0.4 nozzle",
     "processo": "0.12mm Fine @BBL A1",
     "filamento_padrao": "Bambu PLA Basic @BBL A1",
-    "mesa": "Textured PEI Plate"
+    "mesa": "Textured PEI Plate",
+    "filamentos": {}
   },
   "impressora": {
     "host": null,
