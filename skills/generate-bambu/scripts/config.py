@@ -72,6 +72,8 @@ PADRAO = {
         "mesa": "Textured PEI Plate",
     },
     "impressora": {"host": None, "serial": None},
+    # Telegram do status --acompanhar --notificar; o token fica na variável de ambiente.
+    "notificacao": {"telegram_chat_id": None},
     "modelador": {"preferido": None, "blender_exe": None},
     "registro": {"prefixo_id": "A", "nota": None, "secao": None},
 }

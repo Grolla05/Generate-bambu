@@ -322,7 +322,8 @@ Generate-bambu/
 │           ├── perfis.py           # resolve os perfis instalados
 │           ├── bambu_3mf.py        # lê tempo e gramas do fatiado
 │           ├── registro.py         # registro local de cada peça fatiada
-│           └── status.py           # estado da impressora, só leitura
+│           ├── notificar.py        # toast do Windows e Telegram opcional no fim da impressão
+│           └── status.py           # estado da impressora, só leitura; --acompanhar segue a impressão
 ├── .github/
 │   └── workflows/
 │       └── ci.yml                  # CI: lint, validação da skill e testes (Linux e Windows)

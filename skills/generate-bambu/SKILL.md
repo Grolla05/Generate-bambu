@@ -329,6 +329,13 @@ Bambu Studio**.
 clica em *Print plate* nem em *Send*. Nunca diga que a peça foi enviada. A peça
 vira plástico e tempo de máquina a partir desse clique.
 
+**Depois que ele imprimir**, se pedir para acompanhar:
+`python scripts/status.py --acompanhar --notificar` fica ouvindo (só leitura) e imprime
+um JSON por evento: `fase`, `progresso` (a cada 5 %, `--a-cada N` muda), `pausa`,
+`erro` e `fim`/`falha`. Com `--notificar`, fim, falha, pausa e erro viram toast no
+Windows e, se `notificacao.telegram_chat_id` estiver configurado e o token em
+`GENERATE_BAMBU_TELEGRAM_TOKEN`, mensagem no Telegram. Ctrl+C encerra.
+
 ---
 
 ## Depois: registrar

@@ -322,7 +322,8 @@ Generate-bambu/
 │           ├── perfis.py           # resolves the installed profiles
 │           ├── bambu_3mf.py        # reads time and grams from the sliced file
 │           ├── registro.py         # local log of every sliced part
-│           └── status.py           # printer status, read-only
+│           ├── notificar.py        # Windows toast and optional Telegram when a print ends
+│           └── status.py           # printer status, read-only; --acompanhar follows a print
 ├── .github/
 │   └── workflows/
 │       └── ci.yml                  # CI: lint, skill validation and tests (Linux and Windows)

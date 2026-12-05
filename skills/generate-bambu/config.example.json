@@ -22,6 +22,9 @@
     "host": null,
     "serial": null
   },
+  "notificacao": {
+    "telegram_chat_id": null
+  },
   "modelador": {
     "preferido": null,
     "blender_exe": null
