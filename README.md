@@ -356,7 +356,7 @@ The printer access code is only needed for `status.py`. Run `config.py codigo` y
 | Bambu Studio profiles | A1, `0.12mm Fine`, PLA Basic | Section `bambu_studio` |
 | Modeler | chosen per part | `modelador.preferido` breaks ties |
 | Fusion project | `generate-bambu` | Key `fusion.projeto`; created automatically if missing |
-| Printer | A1 | `config.py maquina "A1 mini"` or `"P1S"` writes limits and profiles together; those two were checked only up to slicing |
+| Printer | A1 | `config.py maquina "A1 mini"` or `"P1S"` writes limits and profiles together; those two were checked only up to slicing. `definir` refuses `maquina.*` and the printer/process profiles; `--forcar` allows it for a custom machine |
 | Layer height | `0.12 mm` | `camada` parameter at the start of the design |
 | Profile | none | `~/.generate-bambu/perfil.md`, with your own context. Template in [`perfil.example.md`](skills/generate-bambu/perfil.example.md) |
 
