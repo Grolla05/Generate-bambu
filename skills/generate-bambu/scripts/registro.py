@@ -29,7 +29,10 @@ def caminho_registro(config=None):
 
 
 def ler(arquivo=None):
-    """({id: última entrada}, avisos). Linha corrompida é pulada, nunca derruba a leitura."""
+    """({id: última entrada}, avisos). Linha corrompida é pulada, nunca derruba a leitura.
+
+    A ordem do dict é a da última gravação de cada id: refatiar uma peça a leva para o fim.
+    """
     arquivo = arquivo or caminho_registro()
     pecas, avisos = {}, []
     if not arquivo.is_file():
@@ -40,6 +43,8 @@ def ler(arquivo=None):
             continue
         try:
             entrada = json.loads(linha)
+            # Reatribuir uma chave mantém a posição antiga no dict: tira e põe no fim.
+            pecas.pop(entrada["id"], None)
             pecas[entrada["id"]] = entrada
         except (KeyError, TypeError, ValueError):
             avisos.append(f"registro.jsonl: linha {numero} ignorada")
