@@ -159,17 +159,22 @@ def _tempo(segundos):
     return f"{_virgula(segundos / 3600, 2)} ({horas}h{minutos:02d})"
 
 
+def _celula(texto):
+    """Texto seguro numa célula de tabela: `|` escapado e sem quebra de linha."""
+    return re.sub(r"[\r\n]+", " ", str(texto)).replace("|", r"\|")
+
+
 def linha_markdown(entrada):
     """Linha da tabela: ID, peça, medidas, cores, peso, tempo, arquivo e data."""
     medidas = entrada.get("medidas_mm")
     cores = entrada["cores"]
-    arquivo = f"`{entrada['arquivo'] or entrada['fatiado']}`"
+    arquivo = f"`{_celula(entrada['arquivo'] or entrada['fatiado'])}`"
     if entrada.get("documento"):
-        origem = (entrada.get("modelador") or "modelador").capitalize()
-        arquivo += f" · {origem}: *{entrada['documento']}*"
+        origem = _celula((entrada.get("modelador") or "modelador").capitalize())
+        arquivo += f" · {origem}: *{_celula(entrada['documento'])}*"
     colunas = [
         entrada["id"],
-        entrada["peca"],
+        _celula(entrada["peca"]),
         " × ".join(_virgula(v, 2) for v in medidas) if medidas else "?",
         f"{len(cores)} — " + ", ".join(c["cor"] for c in cores),
         _virgula(entrada["peso_g"], 1) if entrada["peso_g"] is not None else "?",

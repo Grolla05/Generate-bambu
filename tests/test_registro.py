@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import sys
 import zipfile
 
@@ -192,6 +193,19 @@ def _fatiado(caminho):
             "</layer_filament_lists></plate></config>",
         )
     return caminho
+
+
+def test_linha_markdown_escapa_barra_vertical(config):
+    rg.anotar(RELATORIO, "Placa | Loja", "D:/saida/a|b/placa.3mf", config,
+              modelador="fusion", documento="Doc | v2\nfinal")
+
+    linha = rg.linha_markdown(rg.ler()[0]["A01"])
+
+    assert len(re.findall(r"(?<!\\)\|", linha)) == 9
+    assert r"| Placa \| Loja |" in linha
+    assert r"*Doc \| v2 final*" in linha
+    assert r"a\|b" in linha
+    assert "\n" not in linha
 
 
 def test_adicionar_le_os_numeros_do_fatiado(tmp_path, capsys):
