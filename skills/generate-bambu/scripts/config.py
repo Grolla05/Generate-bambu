@@ -133,6 +133,9 @@ def _gravar(caminho, dados):
         temporario.unlink(missing_ok=True)
 
 
+gravar_json = _gravar
+
+
 def carregar(caminho=None):
     """Padrões sobrepostos pelo arquivo. Chave nova da skill aparece sem migrar nada."""
     caminho = caminho or caminho_config()
