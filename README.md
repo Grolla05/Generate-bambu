@@ -68,7 +68,7 @@ flowchart LR
 | **1** | 🧩 **Model, validate and show** | The agent builds a **parametric** design in Fusion, by script. Each color is a separate body (`slotN_description`). An automatic validation runs and the part stays open in Fusion for you to rotate and inspect. |
 | **2** | 👤 **Wait for the OK** | Mandatory stop. If you ask for changes, the agent edits the parameters in the **same document**, validates again and saves a new version. |
 | **3** | 📦 **Export the `.3mf`** | Only after the OK. A single `.3mf` with **one object per AMS slot**, 0.12 mm layers. No STL, no ZIP, no folder of loose files. |
-| **4** | 🔪 **Slice by script** | `scripts/fatiar.py` uses the Bambu Studio CLI, with no clicks and no dialogs, and checks layer height, filaments and **dimensions**. Works in any agent with a terminal. |
+| **4** | 🔪 **Slice by script** | `scripts/fatiar.py` uses the Bambu Studio CLI, with no clicks and no dialogs, and checks layer height, filaments and **dimensions**. `--copias N` lays out a batch on the same plate. Works in any agent with a terminal. |
 | **5** | 🔍 **Open and check** | The sliced file opens in Bambu Studio already colored, for you to check. |
 | **6** | ⏱️ **Ready to print** | Shows the **estimated time** and **grams per filament**. **The skill never prints:** you are the one who clicks *Print plate*. |
 
@@ -79,7 +79,7 @@ flowchart LR
 - The whole part fits in **250 × 250 × 250 mm** (Bambu Lab A1)
 - At most **4 color slots** (AMS Lite)
 - **No interference** between bodies and no default Fusion color
-- Minimum thicknesses and overhangs checked against the A1 FDM rules
+- Minimum thicknesses, floating bodies, overhangs and small bases checked by `validar.py` against the A1 FDM rules
 
 ### 🧱 Base parts
 
@@ -315,6 +315,7 @@ Generate-bambu/
 │           ├── config.py           # local configuration and access code
 │           ├── diagnostico.py      # what is ready on this machine
 │           ├── detectar_modeladores.py  # which modeler to use
+│           ├── validar.py          # printability: thin walls, floating bodies, overhangs
 │           ├── fatiar.py           # slices through the Bambu Studio CLI
 │           ├── projeto_bambu.py    # builds the native project
 │           ├── perfis.py           # resolves the installed profiles

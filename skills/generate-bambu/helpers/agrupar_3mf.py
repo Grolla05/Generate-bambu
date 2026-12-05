@@ -17,10 +17,15 @@ Studio só reconhece a segunda forma em 3MF que não foi feito por ele.
 Duas metades: ler_slots_fusion() entende o arquivo do Fusion e montar_3mf()
 grava um 3MF a partir de slots, venha a malha de onde vier.
 
+Imprimibilidade: imprimibilidade() procura o que o slicer não avisa (parede fina,
+corpo flutuando, balanço, base pequena, detalhe menor que a camada, slot minúsculo).
+Só avisa: o relatório traz a lista em "imprimibilidade", separada de "avisos".
+
 Stdlib pura. Roda DENTRO do Fusion: cole este arquivo inteiro no começo do
 script do passo 3 e chame agrupar_por_slot(). Também roda fora do Fusion.
 """
 
+import math
 import re
 import zipfile
 import xml.etree.ElementTree as ET
@@ -35,6 +40,22 @@ RE_SLOT = re.compile(r"^slot(0|[1-9]\d*)_.+$")
 # bubble_ é o prefixo antigo: peças já salvas continuam válidas.
 RE_COR = re.compile(r"^(?:cor|bubble)_(#[0-9a-f]{6})$")
 _RE_SLOT_AGRUPADO = re.compile(r"^slot(0|[1-9]\d*)$")
+
+# Imprimibilidade: valores de referencias/fdm-a1.md (bico 0,4 mm, camada 0,12 mm).
+CAMADA_MM = 0.12
+PAREDE_AVISO_MM = 0.8       # 2 linhas do bico: abaixo disso o slicer pode sumir com a forma
+PAREDE_ERRO_MM = 0.4        # menos que uma linha: não sai
+ILHA_MIN_MM2 = 4.0          # pingo do "i": ilha pequena descola
+BASE_MIN_MM = 15.0          # base menor que 15 × 15 mm: brim
+ESBELTEZ_MAX = 4.0          # altura / lado da base: acima disso pode tombar
+BALANCO_AVISO_GRAUS = 46.0  # a partir da vertical; 45° imprime limpo
+BALANCO_SUPORTE_GRAUS = 60.0
+BALANCO_MIN_MM2 = 1.0       # menos que isso é ruído de tesselação
+APOIO_AVISO = 0.95
+APOIO_ERRO = 0.5
+VOLUME_PURGA_MM3 = 140.0    # um slot menor que a purga gasta mais na torre que na peça
+_TOL_Z = 0.01
+_CELULAS_MAX = 120_000
 
 _CONTENT_TYPES = (
     '<?xml version="1.0" encoding="UTF-8"?>\n'
@@ -201,13 +222,14 @@ def ler_slots_fusion(entrada, agrupado=False, max_slots=MAX_SLOTS):
         idx = int(obj.get("pindex") or 0)
         cor = lista[idx] if idx < len(lista) else None
         g = grupos.setdefault(slot, {"verts": [], "tris": [], "cores": set(),
-                                     "corpos": []})
+                                     "corpos": [], "malhas": []})
         off = len(g["verts"])
         g["verts"].extend(vs)
         g["tris"].extend((a + off, b + off, c + off) for a, b, c in ts)
         if cor:
             g["cores"].add(cor.upper())
         g["corpos"].append(nome)
+        g["malhas"].append((nome, vs, ts))
 
     if sem_slot and agrupado:
         raise ValueError("objetos fora do contrato slotN: " + ", ".join(sem_slot)
@@ -229,7 +251,7 @@ def ler_slots_fusion(entrada, agrupado=False, max_slots=MAX_SLOTS):
                              " — um slot é um filamento")
         cor = sorted(g["cores"])[0] if g["cores"] else None
         slots.append({"slot": s, "cor": cor, "verts": g["verts"], "tris": g["tris"],
-                      "corpos": g["corpos"]})
+                      "corpos": g["corpos"], "malhas": g["malhas"]})
     return slots, avisos
 
 
@@ -293,7 +315,290 @@ def montar_3mf(slots, saida, aplicacao=APLICACAO, avisos=(), max_slots=MAX_SLOTS
 
     return {"arquivo": saida, "unidade": "millimeter", "objetos": relatorio,
             "avisos": avisos,
-            "tudo_fechado": all(o["fechada"] for o in relatorio)}
+            "tudo_fechado": all(o["fechada"] for o in relatorio),
+            "imprimibilidade": imprimibilidade(slots)}
+
+
+# ---------------------------------------------------------------- imprimibilidade
+
+
+def _problema(codigo, nivel, slot, corpo, msg):
+    return {"codigo": codigo, "nivel": nivel, "slot": slot, "corpo": corpo, "msg": msg}
+
+
+def _normal_e_area(p1, p2, p3):
+    ux, uy, uz = p2[0] - p1[0], p2[1] - p1[1], p2[2] - p1[2]
+    vx, vy, vz = p3[0] - p1[0], p3[1] - p1[1], p3[2] - p1[2]
+    nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
+    norma = math.sqrt(nx * nx + ny * ny + nz * nz)
+    if norma == 0:
+        return None, 0.0
+    return (nx / norma, ny / norma, nz / norma), norma / 2
+
+
+def _dentro(px, py, t):
+    (ax, ay), (bx, by), (cx, cy) = t
+    d1 = (px - bx) * (ay - by) - (ax - bx) * (py - by)
+    d2 = (px - cx) * (by - cy) - (bx - cx) * (py - cy)
+    d3 = (px - ax) * (cy - ay) - (cx - ax) * (py - ay)
+    negativo = d1 < -1e-9 or d2 < -1e-9 or d3 < -1e-9
+    positivo = d1 > 1e-9 or d2 > 1e-9 or d3 > 1e-9
+    return not (negativo and positivo)
+
+
+def _amostras(p1, p2, p3):
+    """Centro do triângulo e um ponto perto de cada vértice."""
+    cx, cy = (p1[0] + p2[0] + p3[0]) / 3, (p1[1] + p2[1] + p3[1]) / 3
+    return [(cx, cy)] + [((p[0] + 2 * cx) / 3, (p[1] + 2 * cy) / 3) for p in (p1, p2, p3)]
+
+
+class _Tampos:
+    """Faces horizontais viradas para cima, por altura: onde um corpo pode apoiar."""
+
+    def __init__(self, corpos):
+        self.por_z = {}
+        for i, (_, _, vs, ts) in enumerate(corpos):
+            for a, b, c in ts:
+                n, area = _normal_e_area(vs[a], vs[b], vs[c])
+                if n and n[2] > 0.999 and area > 0:
+                    chave = round(vs[a][2] / _TOL_Z)
+                    tri = tuple((vs[k][0], vs[k][1]) for k in (a, b, c))
+                    self.por_z.setdefault(chave, []).append((i, tri))
+
+    def apoia(self, px, py, z, corpo):
+        chave = round(z / _TOL_Z)
+        for k in (chave - 1, chave, chave + 1):
+            for i, tri in self.por_z.get(k, ()):
+                if i != corpo and _dentro(px, py, tri):
+                    return True
+        return False
+
+
+def _secao(vs, ts, z, res):
+    """Grade (linhas de bits) da seção do corpo no plano z, por par-ímpar."""
+    segmentos = []
+    for a, b, c in ts:
+        pts = (vs[a], vs[b], vs[c])
+        cruz = []
+        for p, q in ((pts[0], pts[1]), (pts[1], pts[2]), (pts[2], pts[0])):
+            if (p[2] - z) * (q[2] - z) < 0:
+                t = (z - p[2]) / (q[2] - p[2])
+                cruz.append((p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])))
+        if len(cruz) == 2:
+            segmentos.append(cruz)
+    if not segmentos:
+        return None
+    xs = [x for s in segmentos for x, _ in s]
+    ys = [y for s in segmentos for _, y in s]
+    x0, y0 = min(xs) - 2 * res, min(ys) - 2 * res
+    nx = int((max(xs) - x0) / res) + 3
+    ny = int((max(ys) - y0) / res) + 3
+    grade = []
+    for j in range(ny):
+        yc = y0 + (j + 0.5) * res
+        cortes = sorted(
+            p[0] + (yc - p[1]) * (q[0] - p[0]) / (q[1] - p[1])
+            for p, q in segmentos if (p[1] - yc) * (q[1] - yc) < 0
+        )
+        linha = bytearray(nx)
+        for k in range(0, len(cortes) - 1, 2):
+            i0 = max(0, int((cortes[k] - x0) / res + 0.5))
+            i1 = min(nx, int((cortes[k + 1] - x0) / res + 0.5))
+            linha[i0:i1] = b"\x01" * max(0, i1 - i0)
+        grade.append(linha)
+    return grade
+
+
+def _distancias(grade, alvo):
+    """Distância chanfrada 3-4 (em células × 3) de cada célula até a mais próxima != alvo."""
+    ny, nx = len(grade), len(grade[0])
+    inf = 1 << 30
+    d = [[inf if grade[j][i] == alvo else 0 for i in range(nx)] for j in range(ny)]
+    for j in range(ny):
+        for i in range(nx):
+            if d[j][i]:
+                v = d[j][i]
+                if i:
+                    v = min(v, d[j][i - 1] + 3)
+                if j:
+                    v = min(v, d[j - 1][i] + 3)
+                    if i:
+                        v = min(v, d[j - 1][i - 1] + 4)
+                    if i + 1 < nx:
+                        v = min(v, d[j - 1][i + 1] + 4)
+                d[j][i] = v
+    for j in range(ny - 1, -1, -1):
+        for i in range(nx - 1, -1, -1):
+            if d[j][i]:
+                v = d[j][i]
+                if i + 1 < nx:
+                    v = min(v, d[j][i + 1] + 3)
+                if j + 1 < ny:
+                    v = min(v, d[j + 1][i] + 3)
+                    if i + 1 < nx:
+                        v = min(v, d[j + 1][i + 1] + 4)
+                    if i:
+                        v = min(v, d[j + 1][i - 1] + 4)
+                d[j][i] = v
+    return d
+
+
+def _perde_na_abertura(grade, raio):
+    """Células que somem ao abrir (erodir e dilatar) a seção com `raio` células."""
+    limite = 3 * raio
+    dentro = _distancias(grade, 1)
+    sobra = [bytearray(1 if v > limite else 0 for v in linha) for linha in dentro]
+    ate_sobra = _distancias(sobra, 0)
+    return sum(
+        1 for j, linha in enumerate(grade) for i, v in enumerate(linha)
+        if v and ate_sobra[j][i] > limite
+    )
+
+
+def _ilhas(grade):
+    """Tamanho (células) de cada região ligada da seção."""
+    ny, nx = len(grade), len(grade[0])
+    visto = [bytearray(nx) for _ in range(ny)]
+    tamanhos = []
+    for j in range(ny):
+        for i in range(nx):
+            if grade[j][i] and not visto[j][i]:
+                pilha, n = [(j, i)], 0
+                visto[j][i] = 1
+                while pilha:
+                    y, x = pilha.pop()
+                    n += 1
+                    for yy, xx in ((y + 1, x), (y - 1, x), (y, x + 1), (y, x - 1)):
+                        if 0 <= yy < ny and 0 <= xx < nx and grade[yy][xx] \
+                                and not visto[yy][xx]:
+                            visto[yy][xx] = 1
+                            pilha.append((yy, xx))
+                tamanhos.append(n)
+    return tamanhos
+
+
+def _espessura(slot, nome, vs, ts, z0, z1):
+    """Parede/traço fino e ilha pequena na seção do meio do corpo."""
+    xs, ys = [v[0] for v in vs], [v[1] for v in vs]
+    area_caixa = (max(xs) - min(xs) + 1) * (max(ys) - min(ys) + 1)
+    res = max(0.1, math.sqrt(area_caixa / _CELULAS_MAX))
+    grade = _secao(vs, ts, (z0 + z1) / 2 + 1e-4, res)
+    if not grade:
+        return []
+    problemas, celula = [], res * res
+    total = sum(sum(linha) for linha in grade) * celula
+    minimo = max(0.5, 0.02 * total)
+
+    def perdido(limite):
+        return _perde_na_abertura(grade, max(1, round(limite / 2 / res))) * celula
+
+    # Quem não perde nada na abertura maior também não perde na menor.
+    fino = perdido(PAREDE_AVISO_MM)
+    if fino >= minimo:
+        finissimo = perdido(PAREDE_ERRO_MM)
+        limite, nivel, area = ((PAREDE_ERRO_MM, "erro", finissimo) if finissimo >= minimo
+                               else (PAREDE_AVISO_MM, "aviso", fino))
+        problemas.append(_problema(
+            "parede_fina", nivel, slot, nome,
+            f"{nome}: ~{area:.1f} mm² com parede ou traço abaixo de {limite} mm"
+            + (" — não sai" if nivel == "erro" else " — pode sumir no slicer; engrosse")))
+    pequenas = [n * celula for n in _ilhas(grade) if n * celula < ILHA_MIN_MM2]
+    if pequenas:
+        problemas.append(_problema(
+            "ilha_pequena", "aviso", slot, nome,
+            f"{nome}: {len(pequenas)} ilha(s) de menos de {ILHA_MIN_MM2:.0f} mm² "
+            f"(menor {min(pequenas):.1f} mm²) — descola fácil"))
+    return problemas
+
+
+def imprimibilidade(slots, camada=CAMADA_MM):
+    """Lista do que pode sair mal na impressão. Não bloqueia: o agente decide.
+
+    Cada item: {codigo, nivel ("aviso" ou "erro"), slot, corpo, msg}. Usa as malhas
+    por corpo de ler_slots_fusion() quando existem; senão, o slot é um corpo só.
+    """
+    corpos = []
+    for s in slots:
+        for nome, vs, ts in s.get("malhas") or [(s["slot"], s["verts"], s["tris"])]:
+            if vs and ts:
+                corpos.append((s["slot"], nome, vs, ts))
+    if not corpos:
+        return []
+    zmin = min(v[2] for _, _, vs, _ in corpos for v in vs)
+    zmax = max(v[2] for _, _, vs, _ in corpos for v in vs)
+    tampos = _Tampos(corpos)
+    problemas, base_area, base_pts = [], 0.0, []
+    seno_aviso = math.sin(math.radians(BALANCO_AVISO_GRAUS))
+    seno_suporte = math.sin(math.radians(BALANCO_SUPORTE_GRAUS))
+
+    for i, (slot, nome, vs, ts) in enumerate(corpos):
+        z0, z1 = min(v[2] for v in vs), max(v[2] for v in vs)
+        if z1 - z0 < 2 * camada:
+            problemas.append(_problema(
+                "detalhe_fino", "aviso", slot, nome,
+                f"{nome}: {z1 - z0:.2f} mm de altura, menos de 2 camadas de {camada} mm"
+                " — some ou sai falhado"))
+        fundo, apoiado, balanco, suporte = 0.0, 0.0, 0.0, 0.0
+        for a, b, c in ts:
+            p1, p2, p3 = vs[a], vs[b], vs[c]
+            n, area = _normal_e_area(p1, p2, p3)
+            if not n or n[2] >= -seno_aviso:
+                continue
+            zc = (p1[2] + p2[2] + p3[2]) / 3
+            if zc - zmin < camada / 2:
+                base_area += area
+                base_pts += [p1, p2, p3]
+                continue
+            horizontal = n[2] < -0.999
+            if horizontal and abs(zc - z0) < _TOL_Z:
+                fundo += area
+            amostras = _amostras(p1, p2, p3) if horizontal else []
+            apoio = sum(tampos.apoia(x, y, zc, i) for x, y in amostras) / 4 if amostras else 0
+            if horizontal and abs(zc - z0) < _TOL_Z:
+                apoiado += area * apoio
+            livre = area * (1 - apoio)
+            balanco += livre
+            if -n[2] > seno_suporte:
+                suporte += livre
+        if fundo > 0 and z0 - zmin >= camada / 2:
+            fracao = apoiado / fundo
+            if fracao < APOIO_AVISO:
+                nivel = "erro" if fracao < APOIO_ERRO else "aviso"
+                problemas.append(_problema(
+                    "flutuando", nivel, slot, nome,
+                    f"{nome}: {100 * (1 - fracao):.0f}% do fundo sem apoio a "
+                    f"{z0 - zmin:.2f} mm da mesa — imprime no ar"))
+        if balanco >= BALANCO_MIN_MM2:
+            dica = ("precisa de suporte" if suporte >= BALANCO_MIN_MM2
+                    else "sai, mais feio embaixo")
+            problemas.append(_problema(
+                "balanco", "aviso", slot, nome,
+                f"{nome}: {balanco:.1f} mm² de face virada para baixo a mais de "
+                f"{BALANCO_AVISO_GRAUS - 1:.0f}° da vertical — {dica}"))
+        problemas += _espessura(slot, nome, vs, ts, z0, z1)
+
+    if base_pts:
+        lado_x = max(p[0] for p in base_pts) - min(p[0] for p in base_pts)
+        lado_y = max(p[1] for p in base_pts) - min(p[1] for p in base_pts)
+        menor = min(lado_x, lado_y)
+        if menor < BASE_MIN_MM:
+            problemas.append(_problema(
+                "base_pequena", "aviso", None, None,
+                f"base de {lado_x:.0f} × {lado_y:.0f} mm ({base_area:.0f} mm²) — use brim"))
+        if menor > 0 and (zmax - zmin) / menor > ESBELTEZ_MAX:
+            problemas.append(_problema(
+                "pode_tombar", "aviso", None, None,
+                f"{zmax - zmin:.0f} mm de altura sobre base de {menor:.0f} mm — pode tombar;"
+                " use brim ou alargue a base"))
+    if len(slots) > 1:
+        for s in slots:
+            volume = abs(_volume(s["verts"], s["tris"]))
+            if volume < VOLUME_PURGA_MM3:
+                problemas.append(_problema(
+                    "slot_minusculo", "aviso", s["slot"], None,
+                    f"{s['slot']}: {volume:.0f} mm³, menos que a purga de uma troca "
+                    f"(~{VOLUME_PURGA_MM3:.0f} mm³) — junte com outro slot se a cor não importar"))
+    return problemas
 
 
 def agrupar_por_slot(entrada, saida=None, aplicacao=APLICACAO, max_slots=MAX_SLOTS):
