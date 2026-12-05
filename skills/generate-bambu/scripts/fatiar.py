@@ -1,10 +1,11 @@
 """Fatia um .3mf da skill pelo CLI do Bambu Studio, sem interface e sem clique.
 
-    python fatiar.py <peca>.3mf [--abrir] [--modelador fusion] [--documento "Nome"]
+    python fatiar.py <peca>.3mf [--copias N [--maximo]] [--abrir] [--modelador fusion]
+                     [--documento "Nome"]
 
 Grava em <pasta da peça>/_fatiados/<peca>/<peca>.gcode.3mf e devolve JSON com tempo,
-gramas, camadas e dimensões. Anota a peça no registro local. --abrir mostra o resultado
-no Bambu Studio.
+gramas, camadas e dimensões, da placa e por unidade quando há cópias. Anota a peça no
+registro local. --abrir mostra o resultado no Bambu Studio.
 
 ESTE SCRIPT NÃO IMPRIME. Não fala com a impressora: quem manda imprimir é o usuário, no
 botão Print plate.
@@ -44,6 +45,19 @@ ERROS_DE_TORRE = {-101, -104}
 TOLERANCIA_MM = 0.5
 _SEM_JANELA = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _DESTACADO = getattr(subprocess, "DETACHED_PROCESS", 0)
+
+
+class ErroLote(projeto_bambu.ErroPeca):
+    """Não cabem todas as cópias pedidas numa placa."""
+
+    def __init__(self, pedidas, cabem):
+        placas = -(-pedidas // cabem) if cabem else None
+        sugestao = f" ({placas} placas)" if placas else ""
+        super().__init__(
+            f"Cabem {cabem} de {pedidas} cópias numa placa{sugestao}. Use --copias {cabem}, "
+            "ou --maximo para fatiar as que cabem."
+        )
+        self.pedidas, self.cabem, self.placas = pedidas, cabem, placas
 
 
 class ErroFatiamento(ValueError):
@@ -93,12 +107,14 @@ def fatiar(exe, projeto, pasta, *, timeout_s=600, executar=subprocess.run):
 
 
 def _dimensoes(resultado):
-    """[largura, profundidade, altura] que o próprio slicer mediu, se ele informou."""
+    """[[largura, profundidade, altura], ...] que o slicer mediu, por objeto, se informou."""
     try:
-        caixa = resultado["sliced_plates"][0]["objects"][0]["bbox"]
-        return [round(caixa[k], 2) for k in ("width", "depth", "height")]
+        objetos = resultado["sliced_plates"][0]["objects"]
+        medidas = [[round(o["bbox"][k], 2) for k in ("width", "depth", "height")]
+                   for o in objetos]
     except (KeyError, IndexError, TypeError):
         return None
+    return medidas or None
 
 
 def conferir(resumo, medidas, esperado, camada, slots):
@@ -110,8 +126,9 @@ def conferir(resumo, medidas, esperado, camada, slots):
     usados = [f for f in resumo.filamentos if f.usado_g > 0]
     if len(usados) != len(slots):
         raise ErroFatiamento(f"{len(usados)} filamentos usados para {len(slots)} slots.")
-    if medidas and any(abs(m - e) > TOLERANCIA_MM for m, e in zip(medidas, esperado, strict=True)):
-        raise ErroFatiamento(f"Dimensões {medidas} no fatiado; a peça mede {esperado}.")
+    for objeto in medidas or ():
+        if any(abs(m - e) > TOLERANCIA_MM for m, e in zip(objeto, esperado, strict=True)):
+            raise ErroFatiamento(f"Dimensões {objeto} no fatiado; a peça mede {esperado}.")
 
 
 def _rgb(cor):
@@ -140,8 +157,18 @@ def _mover_fatiado(arquivo, destino, nome, avisos):
         return alternativo
 
 
-def processar(entrada, config, bambu, *, executar=subprocess.run):
-    """Do .3mf da skill ao fatiado conferido. Devolve o relatório."""
+def _por_unidade(valor, copias):
+    return round(valor / copias, 2) if valor is not None else None
+
+
+def processar(entrada, config, bambu, *, copias=1, maximo=False, executar=subprocess.run):
+    """Do .3mf da skill ao fatiado conferido. Devolve o relatório.
+
+    `copias` > 1 monta um lote em grade na mesma placa. Se não couberem todas, `ErroLote`;
+    com `maximo`, fatia as que cabem e avisa.
+    """
+    if copias < 1:
+        raise ValueError(f"--copias precisa ser 1 ou mais (veio {copias}).")
     entrada = Path(entrada)
     maquina = config["maquina"]
     mesa = maquina["mesa_mm"]
@@ -174,13 +201,17 @@ def processar(entrada, config, bambu, *, executar=subprocess.run):
         base = perfis.config_base(perfis_bbl, secao, cores, versao)
         for y_base in Y_TORRE:
             y_torre = round(y_base * mesa / MESA_DE_REFERENCIA_MM, 3)
-            posicao = projeto_bambu.posicionar(largura, profundidade, len(slots), y_torre, mesa)
-            if posicao is None:
+            posicoes, cabem = projeto_bambu.grade(
+                largura, profundidade, copias, len(slots), y_torre, mesa
+            )
+            if not posicoes:
                 continue
+            if len(posicoes) < copias and not maximo:
+                raise ErroLote(copias, cabem)
             configuracao = perfis.com_torre(base, y_torre)
             projeto = pasta / "projeto.3mf"
             projeto_bambu.gravar_projeto(
-                slots, projeto, configuracao, entrada.stem, versao, posicao
+                slots, projeto, configuracao, entrada.stem, versao, posicoes
             )
             try:
                 arquivo, resultado = fatiar(bambu["exe"], projeto, pasta, executar=executar)
@@ -193,19 +224,31 @@ def processar(entrada, config, bambu, *, executar=subprocess.run):
             medidas = _dimensoes(resultado)
             conferir(resumo, medidas, esperado, float(configuracao["layer_height"]), slots)
             final = _mover_fatiado(arquivo, destino, entrada.stem, avisos)
-            return {
+            n = len(posicoes)
+            if n < copias:
+                avisos.append(f"Cabem {n} de {copias} cópias: fatiei {n}.")
+            filamentos = [
+                {"slot": s["slot"], "cor": f.cor_hex, "g": f.usado_g}
+                for s, f in zip(slots, resumo.filamentos, strict=True)
+            ]
+            relatorio = {
                 "arquivo": str(final),
                 "tempo_s": resumo.tempo_estimado_s,
                 "peso_g": resumo.peso_g,
                 "camadas": resumo.camadas_total,
                 "camada_mm": resumo.camada_mm,
-                "dimensoes_mm": medidas or esperado,
-                "filamentos": [
-                    {"slot": s["slot"], "cor": f.cor_hex, "g": f.usado_g}
-                    for s, f in zip(slots, resumo.filamentos, strict=True)
-                ],
+                "dimensoes_mm": medidas[0] if medidas else esperado,
+                "filamentos": filamentos,
                 "avisos": avisos + list(resumo.avisos),
             }
+            if n > 1:
+                relatorio["copias"] = n
+                relatorio["por_unidade"] = {
+                    "tempo_s": _por_unidade(resumo.tempo_estimado_s, n),
+                    "peso_g": _por_unidade(resumo.peso_g, n),
+                    "filamentos": [dict(f, g=_por_unidade(f["g"], n)) for f in filamentos],
+                }
+            return relatorio
     if ultimo_erro:
         raise ErroFatiamento(
             f"Sem lugar para a torre de purga nesta mesa. {ultimo_erro}", ultimo_erro.codigo
@@ -224,6 +267,10 @@ def abrir_no_bambu(exe, arquivo):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("entrada", help=".3mf gerado no passo 3")
+    parser.add_argument("--copias", type=int, default=1,
+                        help="quantas cópias na mesma placa (lote), padrão 1")
+    parser.add_argument("--maximo", action="store_true",
+                        help="com --copias: se não couberem todas, fatia as que cabem")
     parser.add_argument("--abrir", action="store_true", help="mostra o fatiado no Bambu Studio")
     parser.add_argument("--modelador", help="fusion ou blender, para o registro")
     parser.add_argument("--documento", help="nome do documento no modelador, para o registro")
@@ -243,7 +290,12 @@ def main(argv=None):
         cfg.imprimir_json({"erro": bambu.get("erro") or "Bambu Studio não encontrado."})
         return 4
     try:
-        relatorio = processar(args.entrada, config, bambu)
+        relatorio = processar(args.entrada, config, bambu,
+                              copias=args.copias, maximo=args.maximo)
+    except ErroLote as erro:
+        cfg.imprimir_json({"erro": str(erro), "pedidas": erro.pedidas, "cabem": erro.cabem,
+                           "placas": erro.placas})
+        return 2
     except ErroFatiamento as erro:
         cfg.imprimir_json({"erro": str(erro), "codigo": erro.codigo})
         return 3
