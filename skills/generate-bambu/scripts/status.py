@@ -4,6 +4,7 @@
     python status.py --acompanhar         fica ouvindo: fase, progresso, pausa, erro e fim
                      [--a-cada 5] [--notificar]
     python status.py --conferir <fatiado> compara os slots da peça com o que está no AMS
+    python status.py --salvar             grava as bandejas em ams.json para o fatiar --ams
 
 Conecta em 8883 com o usuário `bblp`, assina `device/<serial>/report` e pede o estado
 completo (`pushall`) uma vez. É o único comando publicado: este script não sabe iniciar,
@@ -26,6 +27,7 @@ from xml.etree import ElementTree
 
 import bambu_3mf
 import config as cfg
+import cores
 
 PORTA = 8883
 USUARIO = "bblp"
@@ -37,7 +39,6 @@ SLOTS_POR_UNIDADE = 4
 NENHUMA = 255
 FASES_ATIVAS = {"PREPARE", "RUNNING", "PAUSE"}
 COR_NULA = "00000000"
-DISTANCIA_COR = 120
 
 
 # Acompanhamento: progresso a cada N% (ou camada nova), no máximo um a cada INTERVALO_S.
@@ -182,10 +183,6 @@ class Acompanhamento:
         return saida
 
 
-def _distancia(a, b):
-    return sum(abs(int(a[i:i + 2], 16) - int(b[i:i + 2], 16)) for i in (1, 3, 5))
-
-
 def conferir_ams(bandejas, slots):
     """Avisos do que não bate. slots: [{"slot": 1, "material": "PLA", "cor": "#RRGGBB"}]."""
     if not bandejas:
@@ -200,9 +197,10 @@ def conferir_ams(bandejas, slots):
         if bandeja["material"].casefold() != s["material"].casefold():
             avisos.append(f"slot{s['slot']}: {bandeja['material']} na bandeja; "
                           f"a peça pede {s['material']}")
-        if bandeja["cor"] and _distancia(bandeja["cor"], s["cor"]) > DISTANCIA_COR:
+        diferenca = cores.distancia(bandeja["cor"], s["cor"]) if bandeja["cor"] else 0
+        if diferenca > cores.DELTA_E_DIFERENTE:
             avisos.append(f"slot{s['slot']}: cor {bandeja['cor']} na bandeja; "
-                          f"a peça pede {s['cor']}")
+                          f"a peça pede {s['cor']} (ΔE {diferenca:.0f})")
     return avisos
 
 
@@ -355,6 +353,8 @@ def main(argv=None):
                         help="com --acompanhar: toast (e Telegram, se configurado) no fim, "
                              "em pausa e em erro")
     parser.add_argument("--conferir", metavar="FATIADO")
+    parser.add_argument("--salvar", action="store_true",
+                        help="grava as bandejas em ams.json, ao lado da configuração")
     args = parser.parse_args(argv)
 
     try:
@@ -371,6 +371,13 @@ def main(argv=None):
         return 2
     if slots is not None:
         estado["avisos"] = conferir_ams(estado["bandejas"], slots)
+    if args.salvar:
+        destino = cores.caminho_ams(cfg.caminho_config())
+        try:
+            cores.gravar_ams(estado["bandejas"], destino, cfg.gravar_json)
+            estado["salvo"] = str(destino)
+        except OSError as erro:
+            estado.setdefault("avisos", []).append(f"ams.json não gravado: {erro}")
     cfg.imprimir_json(estado)
     return 0
 

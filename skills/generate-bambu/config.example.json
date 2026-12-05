@@ -25,6 +25,14 @@
   "notificacao": {
     "telegram_chat_id": null
   },
+  "slicer": {
+    "nome": "bambu",
+    "exe": null,
+    "perfis": [],
+    "definicao": null,
+    "ajustes": {},
+    "camada_mm": 0.12
+  },
   "modelador": {
     "preferido": null,
     "blender_exe": null
