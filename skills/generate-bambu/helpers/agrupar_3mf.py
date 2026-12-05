@@ -62,16 +62,43 @@ def _tabela_de_cores(raiz):
     return t
 
 
+_IDENTIDADE = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]
+
+
 def _matriz(txt):
-    """Transform 3MF (12 números, linha a linha) -> função que aplica."""
+    """Transform 3MF (12 números, linha a linha) -> lista 3×4; vazio é identidade.
+
+    Convenção 3MF (vetor-linha): p' = p·M, com m00 m01 m02 m10 ... m30 m31 m32.
+    """
     if not txt:
-        return None
+        return list(_IDENTIDADE)
     m = [float(x) for x in txt.split()]
-    def ap(x, y, z):
-        return (x * m[0] + y * m[3] + z * m[6] + m[9],
-                x * m[1] + y * m[4] + z * m[7] + m[10],
-                x * m[2] + y * m[5] + z * m[8] + m[11])
-    return ap
+    if len(m) != 12:
+        raise ValueError(f"transform com {len(m)} números, esperava 12: {txt!r}")
+    return m
+
+
+def _compor(filho, pai):
+    """filho·pai: aplicar o resultado é aplicar filho e depois pai."""
+    c = []
+    for i in range(4):
+        for j in range(3):
+            v = sum(filho[i * 3 + k] * pai[k * 3 + j] for k in range(3))
+            c.append(v + pai[9 + j] if i == 3 else v)
+    return c
+
+
+def _aplicar(m, p):
+    x, y, z = p
+    return (x * m[0] + y * m[3] + z * m[6] + m[9],
+            x * m[1] + y * m[4] + z * m[7] + m[10],
+            x * m[2] + y * m[5] + z * m[8] + m[11])
+
+
+def _recusar_dtd(bruto):
+    # 3MF vem de arquivo do usuário: recusa DTD/entidades (expansão de entidades).
+    if b"<!DOCTYPE" in bruto or b"<!ENTITY" in bruto:
+        raise ValueError("3dmodel.model com DTD/entidades não é aceito")
 
 
 def _conferir_fechada(tris):
@@ -106,24 +133,56 @@ def ler_slots_fusion(entrada, agrupado=False, max_slots=MAX_SLOTS):
     """
     padrao = _RE_SLOT_AGRUPADO if agrupado else RE_SLOT
     with zipfile.ZipFile(entrada) as z:
-        raiz = ET.fromstring(z.read("3D/3dmodel.model"))
+        bruto = z.read("3D/3dmodel.model")
+    _recusar_dtd(bruto)
+    raiz = ET.fromstring(bruto)
 
     unidade = raiz.get("unit", "millimeter")
     if unidade != "millimeter":
         raise ValueError(f"unidade {unidade!r}: o fluxo exige millimeter")
 
     cores = _tabela_de_cores(raiz)
-    transf = {}
+    objetos = {obj.get("id"): obj for obj in raiz.iter(f"{{{NS_CORE}}}object")}
+
+    def nome_de(obj):
+        return obj.get("name") or f"objeto{obj.get('id')}"
+
+    # Cada instância é (objeto com malha, matriz acumulada, nome do corpo).
+    # Resolve a partir do <build>: objeto com <components> desce em cada
+    # componente compondo p · M_componente · M_pai. Malha sem prefixo herda o
+    # nome do pai mais próximo que tenha.
+    instancias, referenciados = [], set()
+
+    def resolver(oid, m, herdado, pilha):
+        if oid in pilha:
+            raise ValueError(f"ciclo de componentes no objeto {oid}")
+        obj = objetos.get(oid)
+        if obj is None:
+            raise ValueError(f"objeto {oid} referenciado e inexistente")
+        referenciados.add(oid)
+        nome = nome_de(obj)
+        if padrao.match(nome):
+            herdado = nome
+        if obj.find(f"{{{NS_CORE}}}mesh") is not None:
+            instancias.append((obj, m, herdado or nome))
+            return
+        comps = obj.find(f"{{{NS_CORE}}}components")
+        if comps is None:
+            return
+        for c in comps.iter(f"{{{NS_CORE}}}component"):
+            resolver(c.get("objectid"),
+                     _compor(_matriz(c.get("transform")), m), herdado, pilha | {oid})
+
     for it in raiz.iter(f"{{{NS_CORE}}}item"):
-        transf[it.get("objectid")] = _matriz(it.get("transform"))
+        resolver(it.get("objectid"), _matriz(it.get("transform")), None, frozenset())
+    # Malha solta (fora do build e de qualquer componente): lida como sempre.
+    for oid, obj in objetos.items():
+        if oid not in referenciados and obj.find(f"{{{NS_CORE}}}mesh") is not None:
+            instancias.append((obj, _matriz(None), nome_de(obj)))
 
     grupos, sem_slot, fora, avisos = {}, [], [], []
-    for obj in raiz.iter(f"{{{NS_CORE}}}object"):
+    for obj, mat, nome in instancias:
         malha = obj.find(f"{{{NS_CORE}}}mesh")
-        nome = obj.get("name") or f"objeto{obj.get('id')}"
-        if malha is None:
-            avisos.append(f"{nome}: objeto sem malha (componente) ignorado")
-            continue
         m = padrao.match(nome)
         if not m:
             sem_slot.append(nome)
@@ -132,13 +191,12 @@ def ler_slots_fusion(entrada, agrupado=False, max_slots=MAX_SLOTS):
             fora.append(nome)
             continue
         slot = f"slot{int(m.group(1))}"
-        ap = transf.get(obj.get("id"))
-        vs = []
-        for v in malha.iter(f"{{{NS_CORE}}}vertex"):
-            p = (float(v.get("x")), float(v.get("y")), float(v.get("z")))
-            vs.append(ap(*p) if ap else p)
+        vs = [_aplicar(mat, (float(v.get("x")), float(v.get("y")), float(v.get("z"))))
+              for v in malha.iter(f"{{{NS_CORE}}}vertex")]
         ts = [(int(t.get("v1")), int(t.get("v2")), int(t.get("v3")))
               for t in malha.iter(f"{{{NS_CORE}}}triangle")]
+        if any(not 0 <= v < len(vs) for t in ts for v in t):
+            raise ValueError(f"{nome}: triângulo com vértice fora da malha")
         lista = cores.get(obj.get("pid"), [])
         idx = int(obj.get("pindex") or 0)
         cor = lista[idx] if idx < len(lista) else None

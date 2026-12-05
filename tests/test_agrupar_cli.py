@@ -8,7 +8,7 @@ import zipfile
 
 import pytest
 from conftest import SKILL
-from test_agrupar_3mf import _corpo, _escrever_3mf, _ler_modelo
+from test_agrupar_3mf import _TRIANGULOS, _corpo, _escrever_3mf, _ler_modelo
 
 SCRIPT = SKILL / "scripts" / "agrupar.py"
 
@@ -116,3 +116,15 @@ def test_modelo_com_xml_quebrado_vira_erro_em_json(tmp_path):
         z.writestr("3D/3dmodel.model", "<model")
 
     assert _rodar(bruto, tmp_path / "final.3mf").returncode == 2
+
+
+def test_indice_de_triangulo_fora_vira_erro_em_json(tmp_path):
+    bruto = _escrever_3mf(tmp_path / "bruto.3mf", [
+        _corpo(1, "slot1_base", 0, 1, triangulos=_TRIANGULOS + [(0, 1, 99)]),
+    ])
+
+    processo = _rodar(bruto, tmp_path / "final.3mf")
+
+    assert processo.returncode == 2
+    assert b"Traceback" not in processo.stderr
+    assert "fora da malha" in _json(processo)["erro"]

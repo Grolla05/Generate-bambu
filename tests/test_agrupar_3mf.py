@@ -138,6 +138,103 @@ def test_aplica_transformacao_do_item(tmp_path):
     assert max(xs) == pytest.approx(6.0)
 
 
+def _montagem(id_, nome, componentes):
+    """XML de um <object> com <components>: [(objectid, transform ou None)]."""
+    cs = "".join(
+        f'<component objectid="{oid}"' + (f' transform="{t}"' if t else "") + "/>"
+        for oid, t in componentes
+    )
+    return f'<object id="{id_}" name="{nome}" type="model"><components>{cs}</components></object>'
+
+
+def _xs_ys(caminho):
+    raiz, _ = _ler_modelo(caminho)
+    vs = list(raiz.iter(f"{{{NS_CORE}}}vertex"))
+    return [float(v.get("x")) for v in vs], [float(v.get("y")) for v in vs]
+
+
+def test_compoe_transform_do_componente_com_o_do_item(tmp_path):
+    # Filho sem prefixo, girado 90° em z e levado a x=10 pelo componente; o item
+    # do build leva tudo a y=100. p_final = p · M_componente · M_item.
+    entrada = _escrever_3mf(
+        tmp_path / "bruto.3mf",
+        [_corpo(1, "Body1", 0, 1),
+         _montagem(2, "slot1_base", [(1, "0 1 0 -1 0 0 0 0 1 10 0 0")])],
+        itens='<item objectid="2" transform="1 0 0 0 1 0 0 0 1 0 100 0"/>',
+    )
+    final = tmp_path / "final.3mf"
+    rel = agrupar_por_slot(str(entrada), str(final))
+
+    assert [o["slot"] for o in rel["objetos"]] == ["slot1"]
+    assert rel["objetos"][0]["corpos"] == 1
+    assert not any("componente" in a for a in rel["avisos"])
+    xs, ys = _xs_ys(final)
+    assert (min(xs), max(xs)) == (pytest.approx(9.0), pytest.approx(10.0))
+    assert (min(ys), max(ys)) == (pytest.approx(100.0), pytest.approx(101.0))
+
+
+def test_componente_herda_nome_do_pai_com_slot(tmp_path):
+    entrada = _escrever_3mf(
+        tmp_path / "bruto.3mf",
+        [_corpo(1, "Body1", 0, 1), _montagem(2, "slot1_base", [(1, None)])],
+        itens='<item objectid="2"/>',
+    )
+    slots, _ = ler_slots_fusion(str(entrada))
+
+    assert slots[0]["corpos"] == ["slot1_base"]
+
+
+def test_componente_aninhado_em_dois_niveis(tmp_path):
+    entrada = _escrever_3mf(
+        tmp_path / "bruto.3mf",
+        [_corpo(1, "slot2_letra", 1, 1),
+         _montagem(2, "Sub", [(1, "1 0 0 0 1 0 0 0 1 1 0 0")]),
+         _montagem(3, "Raiz", [(2, "1 0 0 0 1 0 0 0 1 0 2 0")])],
+        itens='<item objectid="3" transform="1 0 0 0 1 0 0 0 1 0 0 0"/>',
+    )
+    final = tmp_path / "final.3mf"
+    rel = agrupar_por_slot(str(entrada), str(final))
+
+    # O filho é referenciado: não é lido de novo como objeto solto.
+    assert rel["objetos"][0]["slot"] == "slot2"
+    assert rel["objetos"][0]["corpos"] == 1
+    xs, ys = _xs_ys(final)
+    assert (min(xs), max(xs)) == (pytest.approx(1.0), pytest.approx(2.0))
+    assert (min(ys), max(ys)) == (pytest.approx(2.0), pytest.approx(3.0))
+
+
+def test_recusa_ciclo_de_componentes(tmp_path):
+    entrada = _escrever_3mf(
+        tmp_path / "bruto.3mf",
+        [_montagem(1, "slot1_a", [(2, None)]), _montagem(2, "slot1_b", [(1, None)])],
+        itens='<item objectid="1"/>',
+    )
+    with pytest.raises(ValueError, match="ciclo"):
+        ler_slots_fusion(str(entrada))
+
+
+@pytest.mark.parametrize("prologo", [
+    '<!DOCTYPE model [<!ENTITY x "y">]>',
+    '<!DOCTYPE model SYSTEM "x.dtd">',
+])
+def test_recusa_dtd_e_entidades(tmp_path, prologo):
+    caminho = tmp_path / "bruto.3mf"
+    with zipfile.ZipFile(caminho, "w") as z:
+        z.writestr("3D/3dmodel.model",
+                   f'<?xml version="1.0"?>{prologo}<model xmlns="{NS_CORE}"/>')
+
+    with pytest.raises(ValueError, match="DTD"):
+        ler_slots_fusion(str(caminho))
+
+
+def test_recusa_triangulo_com_indice_fora_da_malha(tmp_path):
+    entrada = _escrever_3mf(tmp_path / "bruto.3mf", [
+        _corpo(1, "slot1_base", 0, 1, triangulos=_TRIANGULOS + [(0, 1, 8)]),
+    ])
+    with pytest.raises(ValueError, match="slot1_base: triângulo com vértice fora"):
+        ler_slots_fusion(str(entrada))
+
+
 def test_slot_e_ordenado_numericamente(tmp_path):
     corpos = [_corpo(i, f"slot{n}_peca", 0, 1) for i, n in enumerate((3, 1, 2), start=1)]
     entrada = _escrever_3mf(tmp_path / "bruto.3mf", corpos)
