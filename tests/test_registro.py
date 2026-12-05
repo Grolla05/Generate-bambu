@@ -1,6 +1,8 @@
 """Registro local das peças, sempre em pasta temporária."""
 
 import json
+import os
+import sys
 import zipfile
 
 import bambu_3mf
@@ -34,8 +36,9 @@ def config():
     return json.loads(json.dumps(cfg.PADRAO))
 
 
-def _anotar(config, peca="chaveiro", **extras):
-    return rg.anotar(RELATORIO, peca, "D:/saida/chaveiro.3mf", config, **extras)
+def _anotar(config, peca="chaveiro", pasta="D:/saida", **extras):
+    relatorio = {**RELATORIO, "arquivo": f"{pasta}/_fatiados/{peca}/{peca}.gcode.3mf"}
+    return rg.anotar(relatorio, peca, f"{pasta}/{peca}.3mf", config, **extras)
 
 
 def test_registro_fica_ao_lado_da_config(tmp_path):
@@ -90,6 +93,56 @@ def test_refatiar_vira_a_ultima_peca(config, capsys):
     assert "| 40,0 |" in saida["linha"]
 
 
+def test_mesmo_nome_em_pastas_diferentes_ganha_ids_diferentes(config):
+    a = _anotar(config, "placa", pasta="D:/clienteA")
+    b = _anotar(config, "placa", pasta="D:/clienteB")
+
+    assert (a["id"], b["id"]) == ("A01", "A02")
+    assert set(rg.ler()[0]) == {"A01", "A02"}
+
+
+def test_refatiar_a_mesma_origem_mantem_o_id(config):
+    _anotar(config, "placa", pasta="D:/clienteA")
+    _anotar(config, "placa", pasta="D:/clienteB")
+
+    assert _anotar(config, "placa", pasta="D:/clienteA")["id"] == "A01"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="maiúsculas e barras só se igualam no Windows")
+def test_no_windows_maiusculas_e_barras_nao_mudam_a_origem(config):
+    _anotar(config, "placa", pasta="D:/clienteA")
+
+    assert _anotar(config, "placa", pasta="d:\\CLIENTEA")["id"] == "A01"
+
+
+def test_origem_fica_gravada_como_caminho_absoluto(config, tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    rg.anotar(RELATORIO, "chaveiro", "chaveiro.3mf", config)
+
+    assert rg.ler()[0]["A01"]["arquivo"] == str(tmp_path / "chaveiro.3mf")
+
+
+def test_entrada_antiga_sem_caminho_absoluto_ainda_casa_pelo_nome(config):
+    antiga = {"v": 1, "id": "A05", "peca": "placa", "arquivo": "placa.3mf",
+              "fatiado": "_fatiados/placa/placa.gcode.3mf"}
+    rg.caminho_registro().write_text(json.dumps(antiga) + "\n", encoding="utf-8")
+
+    assert _anotar(config, "placa")["id"] == "A05"
+
+
+def test_id_forcado(config):
+    _anotar(config, "placa")
+
+    assert _anotar(config, "placa", id_peca="A09")["id"] == "A09"
+    assert _anotar(config, "outra", id_peca="A01")["id"] == "A01"
+
+
+@pytest.mark.parametrize("ruim", ["", "B01", "A", "A1x", "a01"])
+def test_id_forcado_invalido(config, ruim):
+    with pytest.raises(ValueError, match="id inválido"):
+        _anotar(config, id_peca=ruim)
+
+
 def test_linha_corrompida_e_pulada(config):
     _anotar(config)
     with rg.caminho_registro().open("a", encoding="utf-8") as saida:
@@ -113,7 +166,8 @@ def test_linha_markdown(config):
 
     assert linha.startswith("| A01 | chaveiro | 51,00 × 90,00 × 8,76 | 2 — #8B5A2B, #F3E6C8 |")
     assert "| 36,1 | 1,68 (1h41) |" in linha
-    assert "`D:/saida/chaveiro.3mf` · Fusion: *Chaveiro Ana*" in linha
+    origem = os.path.abspath("D:/saida/chaveiro.3mf")
+    assert f"`{origem}` · Fusion: *Chaveiro Ana*" in linha
 
 
 def test_linha_markdown_sem_medidas_nem_documento(config):
@@ -153,6 +207,16 @@ def test_adicionar_le_os_numeros_do_fatiado(tmp_path, capsys):
     assert entrada["camadas"] == 24
     assert entrada["cores"] == [{"slot": "slot1", "cor": "#112233", "g": 4.2}]
     assert entrada["modelador"] == "blender"
+
+
+def test_adicionar_com_id_forcado(tmp_path, capsys):
+    fatiado = _fatiado(tmp_path / "porta-copo.gcode.3mf")
+
+    assert rg.main(["adicionar", str(fatiado), "--id", "A30"]) == 0
+    assert json.loads(capsys.readouterr().out)["id"] == "A30"
+
+    assert rg.main(["adicionar", str(fatiado), "--id", "x"]) == 2
+    assert "id inválido" in json.loads(capsys.readouterr().out)["erro"]
 
 
 def test_adicionar_recusa_arquivo_nao_fatiado(tmp_path, capsys):
@@ -225,6 +289,21 @@ def test_fatiar_grava_sozinho(tmp_path, monkeypatch, capsys):
     assert gravada["peca"] == "chaveiro"
     assert gravada["arquivo"] == entrada
     assert gravada["documento"] == "Chaveiro"
+
+
+def test_fatiar_aceita_id_forcado(tmp_path, monkeypatch, capsys):
+    entrada = _preparar_main(monkeypatch, tmp_path)
+
+    assert ft.main([entrada, "--id", "A42"]) == 0
+    assert json.loads(capsys.readouterr().out)["registro"]["id"] == "A42"
+
+
+def test_fatiar_recusa_id_invalido_antes_de_fatiar(tmp_path, monkeypatch, capsys):
+    entrada = _preparar_main(monkeypatch, tmp_path)
+    monkeypatch.setattr(ft, "processar", lambda *_: pytest.fail("não devia fatiar"))
+
+    assert ft.main([entrada, "--id", "Z1"]) == 2
+    assert "id inválido" in json.loads(capsys.readouterr().out)["erro"]
 
 
 def test_falha_no_registro_nao_derruba_o_fatiamento(tmp_path, monkeypatch, capsys):

@@ -3,10 +3,13 @@
     python registro.py listar
     python registro.py linha [--id A02]
     python registro.py adicionar <peca>.gcode.3mf [--modelador fusion] [--documento "Nome"]
+                                 [--id A07]
 
 Uma linha JSON por fatiamento em registro.jsonl, ao lado da configuração. O fatiar.py
 grava sozinho; `adicionar` é para quem fatiou à mão. Refatiar a mesma peça mantém o id e
-acrescenta linha: na leitura vale a última.
+acrescenta linha: na leitura vale a última. "Mesma peça" é o mesmo arquivo de origem (ou o
+mesmo fatiado), não o mesmo nome: clienteA/placa.3mf e clienteB/placa.3mf ganham ids
+diferentes. `--id` força um id, novo ou já existente.
 
 Tempo e gramas só entram lidos do fatiado. Não existe caminho para digitar esses números.
 
@@ -52,9 +55,35 @@ def ler(arquivo=None):
     return pecas, avisos
 
 
-def _id_da_peca(peca, pecas, prefixo):
+def _chave_caminho(caminho):
+    """Caminho comparável: absoluto e, no Windows, sem diferença de maiúsculas e barras."""
+    return os.path.normcase(os.path.abspath(caminho)) if caminho else None
+
+
+def validar_id(id_peca, prefixo):
+    """Id escolhido à mão: prefixo da configuração seguido de dígitos (A07)."""
+    if not re.fullmatch(rf"{re.escape(prefixo)}\d+", id_peca or ""):
+        raise ValueError(
+            f"id inválido: {id_peca!r}; use {prefixo} seguido de números, ex. {prefixo}07"
+        )
+    return id_peca
+
+
+def _id_da_peca(peca, pecas, prefixo, origem=None, fatiado=None):
+    """Reaproveita o id da mesma peça: mesmo arquivo de origem, depois mesmo fatiado.
+
+    O nome só decide para entradas antigas, gravadas sem caminho absoluto de origem.
+    """
+    origem, fatiado = _chave_caminho(origem), _chave_caminho(fatiado)
+    for campo, chave in (("arquivo", origem), ("fatiado", fatiado)):
+        if chave is None:
+            continue
+        for entrada in pecas.values():
+            if _chave_caminho(entrada.get(campo)) == chave:
+                return entrada["id"]
     for entrada in pecas.values():
-        if entrada.get("peca") == peca:
+        legada = not entrada.get("arquivo") or not os.path.isabs(entrada["arquivo"])
+        if legada and entrada.get("peca") == peca:
             return entrada["id"]
     padrao = re.compile(rf"^{re.escape(prefixo)}(\d+)$")
     achados = (padrao.match(i) for i in pecas)
@@ -62,13 +91,23 @@ def _id_da_peca(peca, pecas, prefixo):
     return f"{prefixo}{maior + 1:02d}"
 
 
-def anotar(relatorio, peca, origem, config, *, modelador=None, documento=None, arquivo=None):
-    """Acrescenta uma linha a partir do relatório do fatiamento. Devolve {id, arquivo}."""
+def anotar(relatorio, peca, origem, config, *, modelador=None, documento=None, arquivo=None,
+           id_peca=None):
+    """Acrescenta uma linha a partir do relatório do fatiamento. Devolve {id, arquivo}.
+
+    `id_peca` força o id; sem ele, a mesma origem (ou o mesmo fatiado) reaproveita o id.
+    """
     arquivo = arquivo or caminho_registro()
+    prefixo = config["registro"]["prefixo_id"]
     pecas, _ = ler(arquivo)
+    origem = os.path.abspath(origem) if origem else None
+    if id_peca is not None:
+        id_peca = validar_id(id_peca, prefixo)
+    else:
+        id_peca = _id_da_peca(peca, pecas, prefixo, origem, relatorio["arquivo"])
     entrada = {
         "v": 1,
-        "id": _id_da_peca(peca, pecas, config["registro"]["prefixo_id"]),
+        "id": id_peca,
         "peca": peca,
         "data": datetime.now().astimezone().isoformat(timespec="seconds"),
         "medidas_mm": relatorio.get("dimensoes_mm"),
@@ -79,7 +118,7 @@ def anotar(relatorio, peca, origem, config, *, modelador=None, documento=None, a
         "tempo_s": relatorio["tempo_s"],
         "camadas": relatorio["camadas"],
         "camada_mm": relatorio["camada_mm"],
-        "arquivo": str(origem) if origem else None,
+        "arquivo": origem,
         "fatiado": relatorio["arquivo"],
         "modelador": modelador,
         "documento": documento,
@@ -155,6 +194,7 @@ def main(argv=None):
     p_adicionar.add_argument("fatiado")
     p_adicionar.add_argument("--modelador")
     p_adicionar.add_argument("--documento")
+    p_adicionar.add_argument("--id", dest="id_peca", help="força o id (ex. A07)")
     args = parser.parse_args(argv)
 
     try:
@@ -168,8 +208,14 @@ def main(argv=None):
         except ValueError as erro:
             cfg.imprimir_json({"erro": str(erro)})
             return 2
-        cfg.imprimir_json(anotar(relatorio, _nome_da_peca(args.fatiado), None, config,
-                                 modelador=args.modelador, documento=args.documento))
+        try:
+            resultado = anotar(relatorio, _nome_da_peca(args.fatiado), None, config,
+                               modelador=args.modelador, documento=args.documento,
+                               id_peca=args.id_peca)
+        except ValueError as erro:
+            cfg.imprimir_json({"erro": str(erro)})
+            return 2
+        cfg.imprimir_json(resultado)
         return 0
 
     pecas, avisos = ler()
