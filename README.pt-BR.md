@@ -326,7 +326,8 @@ Generate-bambu/
 │           ├── bambu_3mf.py        # lê tempo e gramas do fatiado
 │           ├── registro.py         # registro local de cada peça fatiada
 │           ├── cores.py            # distância de cor ΔE2000 e mapa dos slots no AMS
-│           └── status.py           # estado da impressora, só leitura
+│           ├── notificar.py        # toast do Windows e Telegram opcional no fim da impressão
+│           └── status.py           # estado da impressora, só leitura; --acompanhar segue a impressão
 ├── .github/
 │   └── workflows/
 │       └── ci.yml                  # CI: lint, validação da skill e testes (Linux e Windows)

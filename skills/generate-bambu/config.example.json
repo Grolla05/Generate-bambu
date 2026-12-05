@@ -23,6 +23,9 @@
     "host": null,
     "serial": null
   },
+  "notificacao": {
+    "telegram_chat_id": null
+  },
   "slicer": {
     "nome": "bambu",
     "exe": null,

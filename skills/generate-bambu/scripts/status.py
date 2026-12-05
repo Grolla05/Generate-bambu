@@ -1,7 +1,8 @@
 """Estado da impressora pela LAN. SÓ LEITURA.
 
     python status.py                      foto do estado e sai
-    python status.py --acompanhar         fica ouvindo e imprime cada mudança de fase
+    python status.py --acompanhar         fica ouvindo: fase, progresso, pausa, erro e fim
+                     [--a-cada 5] [--notificar]
     python status.py --conferir <fatiado> compara os slots da peça com o que está no AMS
     python status.py --salvar             grava as bandejas em ams.json para o fatiar --ams
 
@@ -20,6 +21,7 @@ import json
 import ssl
 import sys
 import threading
+import time
 import zipfile
 from xml.etree import ElementTree
 
@@ -37,6 +39,12 @@ SLOTS_POR_UNIDADE = 4
 NENHUMA = 255
 FASES_ATIVAS = {"PREPARE", "RUNNING", "PAUSE"}
 COR_NULA = "00000000"
+
+
+# Acompanhamento: progresso a cada N% (ou camada nova), no máximo um a cada INTERVALO_S.
+A_CADA_PCT = 5
+INTERVALO_S = 30.0
+EVENTOS_DE_AVISO = {"fim", "falha", "erro", "pausa"}
 
 
 class ErroStatus(RuntimeError):
@@ -131,6 +139,50 @@ class Acumulador:
         }
 
 
+class Acompanhamento:
+    """Transforma estados sucessivos em eventos, sem MQTT: dá para testar com estados soltos.
+
+    Eventos: "fase" (mudou), "progresso" (a cada `a_cada` %, ou camada nova, respeitando
+    `intervalo_s`), "pausa", "erro" (print_error novo e diferente de 0), "fim" (FINISH) e
+    "falha" (FAILED). Cada um leva fase, percentual, camada, camadas_total, restante_min,
+    tarefa e erro.
+    """
+
+    CAMPOS = ("fase", "percentual", "camada", "camadas_total", "restante_min", "tarefa",
+              "erro", "ams")
+
+    def __init__(self, a_cada=A_CADA_PCT, intervalo_s=INTERVALO_S, relogio=time.monotonic):
+        self.a_cada, self.intervalo_s, self.relogio = a_cada, intervalo_s, relogio
+        self.fase = self.erro = None
+        self.pct = self.camada = None
+        self.ultimo = None
+
+    def _evento(self, tipo, estado):
+        return {"evento": tipo, **{k: estado.get(k) for k in self.CAMPOS}}
+
+    def eventos(self, estado):
+        saida, agora = [], self.relogio()
+        fase, erro = estado.get("fase"), estado.get("erro") or 0
+        if fase != self.fase:
+            saida.append(self._evento("fase", estado))
+            extra = {"PAUSE": "pausa", "FINISH": "fim", "FAILED": "falha"}.get(fase)
+            if extra and self.fase is not None:
+                saida.append(self._evento(extra, estado))
+            self.fase, self.ultimo = fase, agora
+            self.pct, self.camada = estado.get("percentual"), estado.get("camada")
+        elif fase == "RUNNING":
+            pct, camada = estado.get("percentual"), estado.get("camada")
+            andou = ((pct is not None and (self.pct is None or pct >= self.pct + self.a_cada))
+                     or (camada is not None and (self.camada is None or camada > self.camada)))
+            if andou and agora - self.ultimo >= self.intervalo_s:
+                saida.append(self._evento("progresso", estado))
+                self.pct, self.camada, self.ultimo = pct, camada, agora
+        if erro and erro != self.erro:
+            saida.append(self._evento("erro", estado))
+        self.erro = erro
+        return saida
+
+
 def conferir_ams(bandejas, slots):
     """Avisos do que não bate. slots: [{"slot": 1, "material": "PLA", "cor": "#RRGGBB"}]."""
     if not bandejas:
@@ -189,8 +241,11 @@ def credenciais(config, codigo):
 
 
 def ler(host, serial, codigo, *, acompanhar=None, timeout=TIMEOUT_S, espera_ams=ESPERA_AMS_S,
-        fabrica=_paho, parar=None):
-    """Conecta, pede o estado e devolve. Com `acompanhar`, chama-o a cada mudança de fase.
+        fabrica=_paho, parar=None, acompanhamento=None):
+    """Conecta, pede o estado e devolve. Com `acompanhar`, chama-o com cada evento.
+
+    Os eventos vêm de `acompanhamento` (um `Acompanhamento`; se None, cria um com os
+    valores padrão): mudança de fase, progresso, pausa, erro e fim.
 
     O estado fica pronto com o `gcode_state`. Se o `ams` não veio junto, espera mais
     `espera_ams` por ele: impressora sem AMS nunca manda o bloco.
@@ -203,7 +258,8 @@ def ler(host, serial, codigo, *, acompanhar=None, timeout=TIMEOUT_S, espera_ams=
         parar = threading.Event()
     acumulador = Acumulador()
     pronto, recusado = threading.Event(), {}
-    fase_vista = {}
+    if acompanhamento is None:
+        acompanhamento = Acompanhamento()
     trava = threading.Lock()
     espera = {}
     relatorio = f"device/{serial}/report"
@@ -240,14 +296,13 @@ def ler(host, serial, codigo, *, acompanhar=None, timeout=TIMEOUT_S, espera_ams=
             ficar_pronto()
 
     def ficar_pronto():
-        """Chamado com a trava: marca pronto e avisa mudança de fase."""
+        """Chamado com a trava: marca pronto e passa adiante os eventos novos."""
         if "timer" in espera:
             espera["timer"].cancel()
         pronto.set()
-        fase = acumulador.bruto["gcode_state"]
-        if acompanhar and fase != fase_vista.get("fase"):
-            fase_vista["fase"] = fase
-            acompanhar(acumulador.estado())
+        if acompanhar:
+            for evento in acompanhamento.eventos(acumulador.estado()):
+                acompanhar(evento)
 
     cliente = fabrica()
     cliente.username_pw_set(USUARIO, codigo)
@@ -278,19 +333,37 @@ def ler(host, serial, codigo, *, acompanhar=None, timeout=TIMEOUT_S, espera_ams=
         cliente.disconnect()
 
 
+def _ao_evento(config, notificar):
+    """Imprime cada evento; com `notificar`, avisa fim, falha, pausa e erro."""
+    def ao_evento(evento):
+        if notificar and evento["evento"] in EVENTOS_DE_AVISO:
+            import notificar as aviso
+
+            evento = {**evento, "notificado": aviso.avisar(evento, config)}
+        cfg.imprimir_json(evento)
+    return ao_evento
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--acompanhar", action="store_true")
+    parser.add_argument("--a-cada", type=int, default=A_CADA_PCT, metavar="PCT",
+                        help="com --acompanhar: progresso a cada PCT %% (padrão 5)")
+    parser.add_argument("--notificar", action="store_true",
+                        help="com --acompanhar: toast (e Telegram, se configurado) no fim, "
+                             "em pausa e em erro")
     parser.add_argument("--conferir", metavar="FATIADO")
     parser.add_argument("--salvar", action="store_true",
                         help="grava as bandejas em ams.json, ao lado da configuração")
     args = parser.parse_args(argv)
 
     try:
-        host, serial, codigo = credenciais(cfg.carregar(), cfg.access_code())
+        config = cfg.carregar()
+        host, serial, codigo = credenciais(config, cfg.access_code())
         slots = slots_do_fatiado(args.conferir) if args.conferir else None
-        acompanhar = cfg.imprimir_json if args.acompanhar else None
-        estado = ler(host, serial, codigo, acompanhar=acompanhar)
+        acompanhar = _ao_evento(config, args.notificar) if args.acompanhar else None
+        estado = ler(host, serial, codigo, acompanhar=acompanhar,
+                     acompanhamento=Acompanhamento(a_cada=max(1, args.a_cada)))
     except KeyboardInterrupt:
         return 0
     except (ErroStatus, ValueError, OSError) as erro:

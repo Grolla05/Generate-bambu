@@ -156,6 +156,8 @@ PADRAO = {
         "filamentos": {},
     },
     "impressora": {"host": None, "serial": None},
+    # Telegram do status --acompanhar --notificar; o token fica na variável de ambiente.
+    "notificacao": {"telegram_chat_id": None},
     # Fatiador: bambu (padrão), orca, prusa ou cura. Ver scripts/slicers/__init__.py.
     "slicer": {"nome": "bambu", "exe": None, "perfis": [], "definicao": None,
                "ajustes": {}, "camada_mm": 0.12},
