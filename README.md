@@ -323,7 +323,7 @@ Generate-bambu/
 │           └── status.py           # printer status, read-only
 ├── .github/
 │   └── workflows/
-│       └── ci.yml                  # CI: lint, skill validation, tests and installer
+│       └── ci.yml                  # CI: lint, skill validation and tests (Linux and Windows)
 ├── evals/                          # cases and rubric to compare agents
 ├── tests/                          # tests for the helper, docs, manifests and installer
 ├── docs/
@@ -381,8 +381,8 @@ On every push and pull request, GitHub Actions ([`ci.yml`](.github/workflows/ci.
 | Job | What it checks |
 |---|---|
 | **Lint** | `ruff check` on all Python code and `agentskills validate` on the skill |
-| **Tests** | `compileall` and `pytest` on Python **3.10, 3.11, 3.12 and 3.13** |
-| **Installer** | `instalar.ps1` on Windows PowerShell 5.1, against a fake user folder |
+| **Tests** | `compileall` and `pytest` on Python **3.10, 3.11, 3.12 and 3.13** (Ubuntu) |
+| **Tests (Windows)** | `compileall` and the full `pytest` on Windows with Python 3.12, including `instalar.ps1` on Windows PowerShell 5.1 against a fake user folder |
 
 Tests cover `agrupar_3mf.py` with synthetic 3MFs (grouping by slot, volumes, closed meshes, colors, transforms and rejection of invalid input), the syntax of the Python snippets in the docs, the shape of the base parts, the evaluation cases, consistency of each agent's manifest, and the installer.
 

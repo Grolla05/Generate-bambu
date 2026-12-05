@@ -323,7 +323,7 @@ Generate-bambu/
 │           └── status.py           # estado da impressora, só leitura
 ├── .github/
 │   └── workflows/
-│       └── ci.yml                  # CI: lint, validação da skill, testes e instalador
+│       └── ci.yml                  # CI: lint, validação da skill e testes (Linux e Windows)
 ├── evals/                          # casos e rubrica para comparar agentes
 ├── tests/                          # testes do helper, da documentação, dos manifestos e do instalador
 ├── docs/
@@ -381,8 +381,8 @@ A cada push e pull request, o GitHub Actions ([`ci.yml`](.github/workflows/ci.ym
 | Job | O que valida |
 |---|---|
 | **Lint** | `ruff check` em todo o código Python e `agentskills validate` na skill |
-| **Testes** | `compileall` e `pytest` em Python **3.10, 3.11, 3.12 e 3.13** |
-| **Instalador** | `instalar.ps1` no PowerShell 5.1 do Windows, contra uma pasta de usuário falsa |
+| **Testes** | `compileall` e `pytest` em Python **3.10, 3.11, 3.12 e 3.13** (Ubuntu) |
+| **Testes (Windows)** | `compileall` e o `pytest` completo no Windows com Python 3.12, incluindo o `instalar.ps1` no PowerShell 5.1 contra uma pasta de usuário falsa |
 
 Os testes cobrem o `agrupar_3mf.py` com 3MFs sintéticos (agrupamento por slot, volumes, malhas fechadas, cores, transformações e as recusas de entrada inválida), a sintaxe dos trechos Python da documentação, o esqueleto das peças-base, os casos de avaliação, a consistência dos manifestos de cada agente e o instalador.
 
