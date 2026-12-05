@@ -200,6 +200,11 @@ def colorir(body, hexcor):
     body.appearance = a
 ```
 
+Os modelos de `modelos/` não colam esta função: chamam `kit.colorir(body, hexcor)`
+de `helpers/fusion_kit.py`, que é a mesma receita. Script escrito do zero pode
+importar o kit do mesmo jeito (`sys.path.insert` + `importlib.reload`, como no
+passo 3) ou colar o trecho acima.
+
 Testado: o 3MF exportado sai com a cor exata (`#E8B647FF`). Corpo sem
 appearance sai no cinza padrão `#A0A0A0` — o `agrupar_3mf` avisa. Todos os
 corpos de um mesmo `slotN` levam a mesma cor.

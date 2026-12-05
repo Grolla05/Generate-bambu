@@ -3,14 +3,17 @@
 Pontos de partida já rodados no Fusion. Quando o pedido casa com uma destas
 peças, parta do arquivo em vez de escrever o script do zero: copie, mude **só o
 bloco de parâmetros** do topo e rode o arquivo inteiro com `fusion_mcp_execute`
-(`featureType: "script"`). Cada script abre um documento novo, cria os *User
+(`featureType: "script"`), com `HELPERS` apontando para a pasta `helpers/` da
+skill (o `carregar_kit()` do modelo importa `helpers/fusion_kit.py` de lá, sempre
+com `importlib.reload`). Cada script abre um documento novo, cria os *User
 Parameters* com as alturas em `N * camada`, nomeia os corpos `slotN_` com a cor
 `cor_#rrggbb`, enquadra a vista e imprime um resumo em JSON. Nenhum exporta nada:
 depois dele vêm a validação (1c), a conferência (1d) e o OK do passo 2, como em
 qualquer peça.
 
 Conferidas em 21/11/2026 no Fusion 2706.1.17 (Python 3.14): todas deram `ok: true`
-na validação de `referencias/fusion-api.md`, com os parâmetros padrão.
+na validação de `referencias/fusion-api.md`, com os parâmetros padrão. Refeitas sobre o
+`helpers/fusion_kit.py` em 05/12/2026: mesmos volumes por corpo e `ok: true`.
 
 | Arquivo | Peça | Slots | Parâmetros principais | Pegadinha que já resolve |
 |---|---|---|---|---|
@@ -22,6 +25,11 @@ na validação de `referencias/fusion-api.md`, com os parâmetros padrão.
 
 ## Regras dos modelos
 
+- O que é comum fica em `helpers/fusion_kit.py`: `documento_novo()`, `colorir()`,
+  `texto_que_cabe()`, `arestas_verticais()`, `plano_em()`, `perfil_por_area()`,
+  `cm()`. Um conserto lá vale para todos; o modelo não redefine essas funções
+  (`tests/test_modelos.py` cobra). Último recurso, se o import falhar: colar o
+  `fusion_kit.py` inteiro no começo do script e trocar `kit.` por nada.
 - Medidas em **mm** no bloco de parâmetros; o script converte para centímetro.
 - Altura nunca entra solta: é `*_CAMADAS`, multiplicada por 0,12 mm.
 - Uma cor por slot. Mudar a cor de um elemento para outra já usada move o corpo de
@@ -35,7 +43,9 @@ na validação de `referencias/fusion-api.md`, com os parâmetros padrão.
 ## Modelo novo
 
 Mesmo esqueleto dos existentes: docstring dizendo slots e uso, bloco de
-parâmetros entre as linhas `# ---`, `run(context)` que abre documento novo e
-termina em `app.activeViewport.fit()`. Rode no Fusion, valide com `ok: true`,
+parâmetros entre as linhas `# ---`, a linha `HELPERS` e o `carregar_kit()`
+copiados de um modelo existente (iguais em todos), `run(context)` que começa em
+`kit = carregar_kit()`, abre documento com `kit.documento_novo()` e termina em
+`app.activeViewport.fit()`. Função que serve a mais de um modelo vai para o kit. Rode no Fusion, valide com `ok: true`,
 confira as vistas, acrescente a linha na tabela acima e só então faça o commit.
 `tests/test_modelos.py` cobra o esqueleto.

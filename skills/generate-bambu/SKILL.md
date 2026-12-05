@@ -49,6 +49,7 @@ Arquivos desta skill (leia sob demanda):
 |---|---|
 | `referencias/fusion-api.md` | peça no Fusion — receitas testadas de script, validação, cor, exportação |
 | `modelos/` | peça no Fusion que casa com chaveiro, porta-copo, placa com texto, vaso ou caixa com tampa — ponto de partida já testado |
+| `helpers/fusion_kit.py` | peça no Fusion — funções comuns dos modelos (cor, texto, arestas); o modelo importa |
 | `referencias/blender-api.md` | peça no Blender — receitas testadas |
 | `helpers/blender_3mf.py` | peça no Blender — importe no script |
 | `scripts/detectar_modeladores.py` | passo 0 — qual modelador usar |
