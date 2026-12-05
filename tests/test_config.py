@@ -327,3 +327,26 @@ def test_nenhum_segredo_ou_config_local_versionado():
 
     nomes = {a.rsplit("/", 1)[-1] for a in arquivos}
     assert not nomes & {"config.json", "segredos.json", "config.local.json"}
+
+
+def test_presets_coerentes():
+    for nome, preset in cfg.MAQUINAS.items():
+        assert preset["limite_mm"] < preset["mesa_mm"], nome
+        assert 1 <= preset["slots"] <= 4, nome
+        assert "@BBL" in preset["processo"] and "@BBL" in preset["filamento_padrao"], nome
+        assert preset["impressora"].startswith("Bambu Lab "), nome
+        assert preset["impressao_testada"] is (nome == cfg.MAQUINA_TESTADA), nome
+        assert preset["filamentos"]["PLA"] == preset["filamento_padrao"], nome
+    assert cfg.MAQUINAS["A1 sem AMS"]["slots"] == 1
+    assert {"X1C", "P1P", "P2S", "A1 sem AMS"} <= set(cfg.MAQUINAS)
+
+
+@pytest.mark.parametrize("nome", ["X1C", "P1P", "P2S", "A1 sem AMS"])
+def test_escolher_preset_novo(tmp_path, nome):
+    caminho = tmp_path / "config.json"
+
+    c = cfg.escolher_maquina(nome, caminho)
+
+    assert c["maquina"]["modelo"] == nome
+    assert c["maquina"]["slots"] == cfg.MAQUINAS[nome]["slots"]
+    assert c["bambu_studio"]["processo"] == cfg.MAQUINAS[nome]["processo"]

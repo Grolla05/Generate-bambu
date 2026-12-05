@@ -87,7 +87,7 @@ flowchart LR
 
 ### 🧱 Base parts
 
-For the most common requests the agent doesn't start from scratch: [`modelos/`](skills/generate-bambu/modelos/) has five scripts already run and validated in Fusion (keychain, coaster, sign with text, vase, box with lid). It changes only the parameter block at the top and runs the file.
+For the most common requests the agent doesn't start from scratch: [`modelos/`](skills/generate-bambu/modelos/) has five scripts already run and validated in Fusion (keychain, coaster, sign with text, vase, box with lid) and six new ones not yet run there (gear, phone stand, luggage tag, drawer organizer, card holder, table sign). It changes only the parameter block at the top and runs the file.
 
 ---
 
@@ -322,10 +322,12 @@ Generate-bambu/
 │           ├── detectar_modeladores.py  # which modeler to use
 │           ├── validar.py          # printability: thin walls, floating bodies, overhangs
 │           ├── fatiar.py           # slices through the Bambu Studio CLI
+│           ├── slicers/            # OrcaSlicer (same flow), PrusaSlicer and Cura (G-code)
 │           ├── projeto_bambu.py    # builds the native project
 │           ├── perfis.py           # resolves the installed profiles
 │           ├── bambu_3mf.py        # reads time and grams from the sliced file
 │           ├── registro.py         # local log of every sliced part
+│           ├── cores.py            # ΔE2000 color distance and AMS slot mapping
 │           └── status.py           # printer status, read-only
 ├── .github/
 │   └── workflows/

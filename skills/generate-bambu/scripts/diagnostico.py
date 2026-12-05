@@ -20,6 +20,7 @@ from pathlib import Path
 
 import config as cfg
 import perfis
+import slicers
 
 TIMEOUT_S = 2.0
 _INICIALIZAR = {
@@ -187,11 +188,13 @@ def diagnosticar(config, testar=None, achar=achar_bambu_studio):
     return {
         "fusion": fusion,
         "bambu_studio": bambu,
+        "slicer": (config.get("slicer") or {}).get("nome") or "bambu",
+        "outros_slicers": slicers.instalados(config),
         "python": ".".join(map(str, sys.version_info[:3])),
         "pasta_saida": {"caminho": pasta, "existe": bool(pasta) and Path(pasta).is_dir()},
         "perfil": cfg.perfil(),
         "maquina": config["maquina"],
-        "impressao_testada": modelo == cfg.MAQUINA_TESTADA,
+        "impressao_testada": bool(cfg.MAQUINAS.get(modelo, {}).get("impressao_testada")),
         "fatiar_por_cli": bool(bambu["exe"]),
     }
 

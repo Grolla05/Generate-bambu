@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+from datetime import datetime, timedelta, timezone
 import zipfile
 from pathlib import Path
 
@@ -567,6 +568,56 @@ def test_fatia_com_material_por_slot(entrada, config, bambu, perfis_materiais):
 def test_material_de_slot_que_nao_existe(entrada, config, bambu):
     with pytest.raises(ValueError, match="slot9"):
         ft.processar(entrada, config, bambu, materiais={"slot9": "PLA"}, executar=executor())
+def _foto_ams(tmp_path, monkeypatch, bandejas, horas=0):
+    config_arquivo = tmp_path / "cfg" / "config.json"
+    config_arquivo.parent.mkdir()
+    monkeypatch.setenv("GENERATE_BAMBU_CONFIG", str(config_arquivo))
+    data = datetime.now(timezone.utc) - timedelta(hours=horas)
+    (config_arquivo.parent / "ams.json").write_text(json.dumps(
+        {"data": data.isoformat(), "bandejas": bandejas}), encoding="utf-8")
+
+
+def _b(slot, cor):
+    return {"slot": slot, "cor": cor, "material": "PLA", "em_uso": False, "vazia": False}
+
+
+def test_ams_poe_cada_slot_na_bandeja_da_cor(entrada, config, bambu, tmp_path, monkeypatch):
+    _foto_ams(tmp_path, monkeypatch, [_b(1, "#1A73E8"), _b(2, "#E8B647")])
+
+    r = ft.processar(entrada, config, bambu, ams=True, executar=executor())
+
+    assert r["ams"]["bandeja"] == {"slot1": 2, "slot2": 1}
+    assert r["ams"]["faltando"] == []
+    # o filamento 2 do fatiado é o do slot1
+    assert r["filamentos"][0] == {"slot": "slot1", "cor": "#1A73E8", "g": 2.2}
+    projeto = next((entrada.parent / "_fatiados" / "chaveiro").glob("*.gcode.3mf"))
+    with zipfile.ZipFile(projeto) as z:
+        ajustes = json.loads(z.read("Metadata/project_settings.config"))
+    assert ajustes["filament_colour"] == ["#1A73E8", "#E8B647"]
+
+
+def test_ams_avisa_carretel_que_falta_e_foto_velha(entrada, config, bambu, tmp_path,
+                                                    monkeypatch):
+    _foto_ams(tmp_path, monkeypatch, [_b(1, "#E8B647"), _b(2, "#000000")], horas=3)
+
+    r = ft.processar(entrada, config, bambu, ams=True, executar=executor())
+
+    assert r["ams"]["faltando"][0]["slot"] == "slot2"
+    assert any("bandeja 2" in a for a in r["avisos"])
+    assert any("min atrás" in a for a in r["avisos"])
+
+
+def test_ams_sem_foto_pede_o_status(entrada, config, bambu, tmp_path, monkeypatch):
+    monkeypatch.setenv("GENERATE_BAMBU_CONFIG", str(tmp_path / "vazio" / "config.json"))
+
+    with pytest.raises(ValueError, match="status.py --salvar"):
+        ft.processar(entrada, config, bambu, ams=True, executar=executor())
+
+
+def test_material_do_perfil():
+    assert ft._material_do_perfil("Bambu PLA Basic @BBL A1") == "PLA"
+    assert ft._material_do_perfil("Bambu PETG HF @BBL A1") == "PETG"
+    assert ft._material_do_perfil("Generic") is None
 def test_grade_uma_copia_e_o_posicionar_de_sempre():
     assert pb.grade(40, 40, 1, 1, 207.957) == ([(108, 108)], 1)
     assert pb.grade(200, 200, 1, 2, 207.957) == ([], 0)
@@ -658,3 +709,19 @@ def test_conferir_olha_todas_as_copias():
 
     with pytest.raises(ft.ErroFatiamento, match="Dimensões"):
         ft.conferir(resumo, [[10, 10, 2], [12, 10, 2]], [10, 10, 2], 0.12, [])
+
+
+def test_ams_com_material_por_slot_segue_a_bandeja(entrada, config, bambu, perfis_materiais,
+                                                    tmp_path, monkeypatch):
+    _foto_ams(tmp_path, monkeypatch, [_b(1, "#1A73E8"), _b(2, "#E8B647")])
+    config["bambu_studio"]["filamentos"] = {"PETG": "PETG"}
+
+    r = ft.processar(entrada, config, bambu, ams=True, materiais={"slot2": "PETG"},
+                     executar=executor())
+
+    assert r["ams"]["bandeja"] == {"slot1": 2, "slot2": 1}
+    projeto = next((entrada.parent / "_fatiados" / "chaveiro").glob("*.gcode.3mf"))
+    with zipfile.ZipFile(projeto) as z:
+        ajustes = json.loads(z.read("Metadata/project_settings.config"))
+    # slot2 (PETG) foi para a bandeja 1: o filamento 1 do projeto é o PETG
+    assert ajustes["filament_settings_id"] == ["PETG", "PLA"]

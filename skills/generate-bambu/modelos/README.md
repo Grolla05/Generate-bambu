@@ -15,6 +15,11 @@ Conferidas em 21/11/2026 no Fusion 2706.1.17 (Python 3.14): todas deram `ok: tru
 na validação de `referencias/fusion-api.md`, com os parâmetros padrão. Refeitas sobre o
 `helpers/fusion_kit.py` em 05/12/2026: mesmos volumes por corpo e `ok: true`.
 
+**Ainda não rodadas no Fusion:** `engrenagem.py`, `suporte_celular.py`, `tag_nome.py`,
+`organizador_gaveta.py`, `porta_cartao.py` e `plaquinha_mesa.py` (05/12/2026). O esqueleto
+e os contornos passam nos testes, mas falta a rodada no Fusion com `ok: true` na validação:
+na primeira vez que usar uma delas, rode, valide e confira as vistas antes de mostrar.
+
 | Arquivo | Peça | Slots | Parâmetros principais | Pegadinha que já resolve |
 |---|---|---|---|---|
 | `chaveiro.py` | placa com furo e nome em relevo, 60 × 30 mm | 1 placa, 2 nome | `NOME`, `LARGURA`, `ALTURA`, `FURO` | nome encolhe até caber ao lado do furo; para abaixo de 6 mm |
@@ -22,6 +27,12 @@ na validação de `referencias/fusion-api.md`, com os parâmetros padrão. Refei
 | `placa_texto.py` | letreiro 150 × 50 mm com moldura | 1 placa, 2 moldura, 3 texto se a cor for outra | `TEXTO`, `LARGURA`, `ALTURA`, `COR_TEXTO` | texto que transborda a caixa do `setAsMultiLine`; slot do texto segue a cor |
 | `vaso.py` | vaso de revolução, 80 mm | 1 vaso | `ALTURA_CAMADAS`, `RAIO_BASE`, `RAIO_TOPO`, `PAREDE` | Y do sketch é −Z no plano XZ; recusa parede acima de 45° |
 | `caixa_tampa.py` | caixa 80 × 60 × 40 mm e tampa de encaixe | 1 caixa, 2 tampa | `COMPRIMENTO`, `LARGURA`, `ALTURA_CAMADAS`, `FOLGA` | aba da tampa por dentro da parede menos a `folga`; peças lado a lado na mesa |
+| `engrenagem.py` | engrenagem reta, módulo 2, 20 dentes | 1 engrenagem | `MODULO`, `DENTES`, `FURO`, `ESPESSURA_CAMADAS` | evolvente amostrada ponto a ponto; recusa módulo < 1 mm e furo que come o pé do dente |
+| `suporte_celular.py` | suporte de mesa, encosto a 65° | 1 suporte | `ANGULO`, `ENCOSTO`, `APOIO`, `LARGURA_CAMADAS` | impresso de lado (sem balanço); recusa encosto que passa da base e tomba |
+| `tag_nome.py` | tag de mala 85 × 45 mm com rasgo da alça | 1 placa, 2 nome | `NOME`, `LARGURA`, `ALTURA`, `RASGO` | fillet só nos cantos de fora; nome encolhe até caber ao lado do rasgo |
+| `organizador_gaveta.py` | bandeja 150 × 100 × 40 mm em grade | 1 bandeja | `COLUNAS`, `LINHAS`, `ALTURA_CAMADAS`, `PAREDE_CAMADAS` | uma extrusão por divisória somada à bandeja; recusa parede < 0,8 mm |
+| `porta_cartao.py` | porta-cartão de visita 100 × 40 mm | 1 base, 2 borda + encosto | `COMPRIMENTO`, `PROFUNDIDADE`, `BORDA_CAMADAS`, `ENCOSTO_CAMADAS` | recusa vão menor que o maço de cartões |
+| `plaquinha_mesa.py` | plaquinha 100 × 45 mm com dois pés de encaixe | 1 placa + pés, 2 texto | `TEXTO`, `LARGURA`, `FOLGA`, `RASGO_CAMADAS` | rasgo do pé = espessura da placa + 2 × folga, tudo deitado na mesma placa |
 
 ## Regras dos modelos
 
