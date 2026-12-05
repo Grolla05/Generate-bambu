@@ -127,6 +127,22 @@ def test_validacao_recusa(tmp_path, corpo, erro):
     assert any(erro in e for e in r["erros"]), r["erros"]
 
 
+def test_limite_vem_da_maquina_configurada(tmp_path, monkeypatch):
+    """A1 mini (175 mm): peça de 200 mm para no Blender, não só no fatiar.py."""
+    arquivo = tmp_path / "config.json"
+    cfg.escolher_maquina("A1 mini", arquivo)
+    monkeypatch.setenv("GENERATE_BAMBU_CONFIG", str(arquivo))
+
+    r = rodar(tmp_path, """
+caixa("slot1_x", 0, 0, 0, "#e8b647", 200, 10, 2)
+b.imprimir_json(b.validar())
+""")
+
+    assert not r["ok"]
+    assert any("não cabe em 175 mm" in e for e in r["erros"]), r["erros"]
+    assert r["avisos"] == []
+
+
 def test_exportar_recusa_cena_invalida(tmp_path):
     r = rodar(tmp_path, """
 caixa("cubo", 0, 0, 0, "#e8b647")

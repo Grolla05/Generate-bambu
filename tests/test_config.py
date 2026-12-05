@@ -82,6 +82,28 @@ def test_maquina_grava_limites_e_perfis_juntos(tmp_path, nome):
     assert config["bambu_studio"]["exe"] == "x.exe"
 
 
+def test_limites_maquina_sem_arquivo_usa_a1(tmp_path):
+    assert cfg.limites_maquina(tmp_path / "config.json") == (250, 4, None)
+
+
+def test_limites_maquina_seguem_a_maquina_escolhida(tmp_path):
+    arquivo = tmp_path / "config.json"
+    cfg.escolher_maquina("A1 mini", arquivo)
+
+    assert cfg.limites_maquina(arquivo) == (175, 4, None)
+
+
+@pytest.mark.parametrize("conteudo", ["{ruim", '{"maquina": "A1 mini"}'])
+def test_limites_maquina_com_config_ruim_volta_ao_padrao_e_avisa(tmp_path, conteudo):
+    arquivo = tmp_path / "config.json"
+    arquivo.write_text(conteudo, encoding="utf-8")
+
+    limite, slots, aviso = cfg.limites_maquina(arquivo)
+
+    assert (limite, slots) == (250, 4)
+    assert aviso and "padrão" in aviso
+
+
 def test_maquina_recusa_nome_desconhecido(tmp_path):
     with pytest.raises(ValueError, match="desconhecida"):
         cfg.escolher_maquina("Ender 3", tmp_path / "config.json")

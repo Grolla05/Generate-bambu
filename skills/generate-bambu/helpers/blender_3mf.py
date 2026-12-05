@@ -14,12 +14,23 @@ from pathlib import Path
 import bmesh
 import bpy
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+_HELPERS = Path(__file__).resolve().parent
+sys.path.insert(0, str(_HELPERS.parent / "scripts"))
+sys.path.insert(0, str(_HELPERS))
 
-from agrupar_3mf import MAX_SLOTS, PREFIXO_COR, RE_COR, RE_SLOT, montar_3mf  # noqa: E402
+import config  # noqa: E402
+from agrupar_3mf import PREFIXO_COR, RE_COR, RE_SLOT, montar_3mf  # noqa: E402
 
-LIMITE_MM = 250.0
 _VOLUME_MINIMO_MM3 = 1e-3
+
+
+def _limites(max_slots, limite_mm):
+    """Valor explícito vale; o que vier None sai da máquina configurada (config.py maquina)."""
+    if max_slots is not None and limite_mm is not None:
+        return max_slots, limite_mm, None
+    limite_cfg, slots_cfg, aviso = config.limites_maquina()
+    return (slots_cfg if max_slots is None else max_slots,
+            float(limite_cfg) if limite_mm is None else limite_mm, aviso)
 
 
 def preparar_cena():
@@ -104,8 +115,14 @@ def _volume_comum(a, b):
         bpy.data.meshes.remove(malha)
 
 
-def validar(max_slots=MAX_SLOTS, limite_mm=LIMITE_MM):
-    """Mesmas perguntas do passo 1c. Devolve dict com `ok` e a lista `erros`."""
+def validar(max_slots=None, limite_mm=None):
+    """Mesmas perguntas do passo 1c. Devolve dict com `ok` e as listas `erros` e `avisos`.
+
+    Sem argumentos, limite e slots vêm da máquina configurada; config ilegível cai nos
+    limites da A1 e o motivo entra em `avisos`, sem reprovar a peça.
+    """
+    max_slots, limite_mm, aviso = _limites(max_slots, limite_mm)
+    avisos = [aviso] if aviso else []
     corpos, erros, slots = {}, [], {}
     objetos = _objetos()
     if not objetos:
@@ -141,11 +158,13 @@ def validar(max_slots=MAX_SLOTS, limite_mm=LIMITE_MM):
                     interferencias.append((a.name, b.name, round(comum, 3)))
     if interferencias:
         erros.append(f"cores sobrepostas: {interferencias}")
-    return {"ok": not erros, "erros": erros, "corpos": corpos, "total_mm": total,
-            "n_slots": len(slots), "interferencias": interferencias}
+    return {"ok": not erros, "erros": erros, "avisos": avisos, "corpos": corpos,
+            "total_mm": total, "n_slots": len(slots), "interferencias": interferencias}
 
 
-def slots_da_cena(max_slots=MAX_SLOTS):
+def slots_da_cena(max_slots=None):
+    if max_slots is None:
+        max_slots = config.limites_maquina()[1]
     grupos = {}
     for o in _objetos():
         numero, cor = _slot(o.name, max_slots), _cor(o)
@@ -167,8 +186,9 @@ def salvar(caminho):
     bpy.ops.wm.save_as_mainfile(filepath=str(caminho))
 
 
-def exportar(caminho, max_slots=MAX_SLOTS, limite_mm=LIMITE_MM):
+def exportar(caminho, max_slots=None, limite_mm=None):
     """Grava o .3mf da peça, recusando cena que não passa na validação."""
+    max_slots, limite_mm, _ = _limites(max_slots, limite_mm)
     resultado = validar(max_slots, limite_mm)
     if not resultado["ok"]:
         raise ValueError("; ".join(resultado["erros"]))

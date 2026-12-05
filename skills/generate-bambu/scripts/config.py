@@ -167,6 +167,26 @@ def escolher_maquina(nome, caminho=None):
     return config
 
 
+def limites_maquina(caminho=None):
+    """(limite_mm, slots, aviso) da máquina configurada.
+
+    Config ilegível ou sem os campos não trava quem só quer validar: volta aos limites
+    da A1 e devolve em `aviso` o motivo. Sem problema, `aviso` é None.
+    """
+    padrao = PADRAO["maquina"]
+    try:
+        maquina = carregar(caminho)["maquina"]
+        return maquina["limite_mm"], maquina["slots"], None
+    except (ValueError, OSError) as erro:
+        motivo = str(erro)
+    except (KeyError, TypeError):
+        motivo = "seção maquina sem limite_mm/slots"
+    return padrao["limite_mm"], padrao["slots"], (
+        f"usei os limites padrão ({padrao['modelo']}: {padrao['limite_mm']} mm, "
+        f"{padrao['slots']} slots) porque o config não deu: {motivo}"
+    )
+
+
 def access_code(caminho=None):
     env = os.environ.get("BAMBU_ACCESS_CODE")
     if env:
