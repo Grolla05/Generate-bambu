@@ -98,14 +98,36 @@ def test_modelo_enquadra_a_vista(arquivo):
     assert "app.activeViewport.fit()" in _codigo(arquivo)
 
 
-@pytest.mark.parametrize("arquivo", ARQUIVOS, ids=lambda a: a.name)
-def test_colorir_igual_ao_de_todos(arquivo):
-    def corpo(arq):
-        texto = _codigo(arq)
-        i = texto.index("    def colorir(")
-        return texto[i:texto.index("body.appearance = a", i)]
+def _funcao(codigo, nome):
+    """Código-fonte de uma função de topo do módulo."""
+    arvore = ast.parse(codigo)
+    no = next(n for n in arvore.body if isinstance(n, ast.FunctionDef) and n.name == nome)
+    return ast.get_source_segment(codigo, no)
 
-    assert corpo(arquivo) == corpo(ARQUIVOS[0])
+
+@pytest.mark.parametrize("arquivo", ARQUIVOS, ids=lambda a: a.name)
+def test_modelo_usa_o_kit(arquivo):
+    codigo = _codigo(arquivo)
+    assert "kit = carregar_kit()" in codigo
+    assert re.search(r"^HELPERS = r'<pasta da skill>/helpers'", codigo, re.MULTILINE)
+    definidas = {no.name for no in ast.walk(ast.parse(codigo)) if isinstance(no, ast.FunctionDef)}
+    for repetida in ("colorir", "texto_que_cabe", "cm", "arestas_verticais"):
+        assert repetida not in definidas, f"{repetida} vive em helpers/fusion_kit.py"
+
+
+@pytest.mark.parametrize("arquivo", ARQUIVOS, ids=lambda a: a.name)
+def test_carregar_kit_igual_ao_de_todos(arquivo):
+    assert _funcao(_codigo(arquivo), "carregar_kit") == \
+        _funcao(_codigo(ARQUIVOS[0]), "carregar_kit")
+
+
+@pytest.mark.parametrize("arquivo", ARQUIVOS, ids=lambda a: a.name)
+def test_modelo_so_chama_o_que_o_kit_tem(arquivo):
+    import fusion_kit
+
+    chamadas = set(re.findall(r"\bkit\.(\w+)", _codigo(arquivo)))
+    assert chamadas
+    assert chamadas <= set(dir(fusion_kit)), chamadas - set(dir(fusion_kit))
 
 
 def test_readme_lista_exatamente_os_modelos():

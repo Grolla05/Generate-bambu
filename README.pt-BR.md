@@ -66,7 +66,11 @@ flowchart LR
 | **1** | 🧩 **Modelar, validar e mostrar** | O agente cria um design **paramétrico** no Fusion, via script. Cada cor é um corpo separado (`slotN_descricao`). Roda uma validação automática e deixa a peça aberta no Fusion para você girar e inspecionar. |
 | **2** | 👤 **Esperar o OK** | Parada obrigatória. Se pedir ajuste, o agente muda os parâmetros no **mesmo documento**, valida de novo e salva uma nova versão. |
 | **3** | 📦 **Exportar o `.3mf`** | Só depois do OK. Um único `.3mf` com **um objeto por slot do AMS**, camada de 0,12 mm. Sem STL, sem ZIP, sem pasta de arquivos soltos. |
+<<<<<<< HEAD
 | **4** | 🔪 **Fatiar por script** | `scripts/fatiar.py` usa o CLI do Bambu Studio, sem clique e sem diálogo, e confere camada, filamentos e **dimensões**. `--materiais slot2=PETG` escolhe o filamento de cada slot. Funciona em qualquer agente com terminal. |
+=======
+| **4** | 🔪 **Fatiar por script** | `scripts/fatiar.py` usa o CLI do Bambu Studio, sem clique e sem diálogo, e confere camada, filamentos e **dimensões**. `--copias N` monta um lote na mesma placa. Funciona em qualquer agente com terminal. |
+>>>>>>> origin/main
 | **5** | 🔍 **Abrir e conferir** | O fatiado abre no Bambu Studio já colorido, para você conferir. |
 | **6** | ⏱️ **Pronto para imprimir** | Mostra o **tempo estimado** e os **gramas por filamento**. **A skill nunca imprime:** quem clica em *Print plate* é você. |
 
@@ -77,7 +81,7 @@ flowchart LR
 - Peça inteira dentro de **250 × 250 × 250 mm** (Bambu Lab A1)
 - No máximo **4 slots** de cor (AMS Lite)
 - **Nenhuma interferência** entre corpos e nenhuma cor padrão do Fusion
-- Espessuras mínimas e balanços conferidos contra as regras de FDM da A1
+- Espessuras mínimas, corpos flutuando, balanços e base pequena conferidos pelo `validar.py` contra as regras de FDM da A1
 
 ### 🧱 Peças-base
 
@@ -310,11 +314,13 @@ Generate-bambu/
 │       ├── modelos/                # peças-base testadas no Fusion, parâmetros no topo
 │       ├── helpers/
 │       │   ├── agrupar_3mf.py      # agrupa o 3MF em um objeto por slot
+│       │   ├── fusion_kit.py       # funções do Fusion comuns às peças-base
 │       │   └── blender_3mf.py      # roda no Blender: valida e exporta
 │       └── scripts/
 │           ├── config.py           # configuração local e access code
 │           ├── diagnostico.py      # o que está pronto nesta máquina
 │           ├── detectar_modeladores.py  # qual modelador usar
+│           ├── validar.py          # imprimibilidade: parede fina, corpo flutuando, balanço
 │           ├── fatiar.py           # fatia pelo CLI do Bambu Studio
 │           ├── projeto_bambu.py    # monta o projeto nativo
 │           ├── perfis.py           # resolve os perfis instalados

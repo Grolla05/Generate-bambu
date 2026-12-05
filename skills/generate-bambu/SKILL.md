@@ -49,9 +49,11 @@ Arquivos desta skill (leia sob demanda):
 |---|---|
 | `referencias/fusion-api.md` | peça no Fusion — receitas testadas de script, validação, cor, exportação |
 | `modelos/` | peça no Fusion que casa com chaveiro, porta-copo, placa com texto, vaso ou caixa com tampa — ponto de partida já testado |
+| `helpers/fusion_kit.py` | peça no Fusion — funções comuns dos modelos (cor, texto, arestas); o modelo importa |
 | `referencias/blender-api.md` | peça no Blender — receitas testadas |
 | `helpers/blender_3mf.py` | peça no Blender — importe no script |
 | `scripts/detectar_modeladores.py` | passo 0 — qual modelador usar |
+| `scripts/validar.py` | passo 1c — parede fina, corpo flutuando, balanço, base pequena |
 | `scripts/agrupar.py` | passo 3 — um objeto por slot, a partir do bruto do Fusion |
 | `helpers/agrupar_3mf.py` | passo 3 sem terminal — o Fusion importa este arquivo |
 | `scripts/diagnostico.py` | passo 0 — o que está pronto nesta máquina |
@@ -178,8 +180,21 @@ prefixo `slotN_`; alturas em múltiplos de camada; peça inteira dentro do limit
 máquina; slots dentro de `maquina.slots`, com uma cor por slot; **nenhuma
 interferência** entre corpos;
 nenhuma cor padrão do Fusion. Qualquer item em `erros` é defeito de geometria, não
-opinião — conserte antes de mostrar. Confira também espessuras mínimas e balanços
-contra `fdm-a1.md`.
+opinião — conserte antes de mostrar.
+
+Depois, a **imprimibilidade**: exporte um 3MF temporário (mesma receita do passo 3,
+para `<pasta_saida>/_validar.3mf`) e rode
+
+```
+python scripts/validar.py "<pasta_saida>/_validar.3mf"
+```
+
+Ele acusa parede ou traço fino (< 0,8 mm aviso, < 0,4 mm erro), ilha pequena,
+corpo flutuando ou com o fundo sem apoio, balanço acima de 45°, base pequena ou
+peça que pode tombar, relevo menor que duas camadas e slot menor que a purga.
+Item com `nivel: "erro"`: conserte antes de mostrar. Os avisos entram no texto do
+1e, com a sua sugestão (engrossar, brim, juntar slot). Apague o temporário depois.
+Os limites vêm de `fdm-a1.md`.
 
 **1d. Conferir com os olhos e salvar.** Screenshots `iso-top-right`, `front`
 e `top` com `fusion_mcp_read` (`queryType: "screenshot"`). Olhe de verdade:
@@ -193,13 +208,17 @@ conferir esses pontos no Fusion. Então salve o documento no projeto de
 **1e. Escreva o texto curto:** diga que a peça está aberta no Fusion para ele
 girar e inspecionar; o que é em uma frase; **dimensões finais em mm** nos três
 eixos; cada slot com cor, altura e número de camadas; os ajustes de camada que
-houve; e os avisos que importam.
+houve; e os avisos que importam, incluindo os de imprimibilidade do 1c.
 
 ---
 
 ## Passo 2 — Esperar o OK
 
 **Pare aqui.** Pergunte diretamente se está aprovado ou o que mudar.
+
+Na mesma mensagem, pergunte **quantas cópias** vão na placa (padrão 1). Lembrancinha
+e chaveiro costumam sair em lote: não suponha a quantidade, ela vira `--copias` no
+passo 4.
 
 "Ficou bom", "pode ir", "aprovado" contam. Silêncio não conta. A validação ter
 passado também não conta — ela diz que a geometria é válida, não que a peça
@@ -236,7 +255,8 @@ Do mesmo design que ele aprovou, sem remodelar nada — remodelar abriria
 espaço para o arquivo divergir do que foi aprovado.
 
 **Confira o relatório:** um objeto por slot, `tudo_fechado: true`, cor certa
-em cada slot, `avisos` vazio, e o volume de cada slot batendo com a soma dos
+em cada slot, `avisos` vazio, nenhum item de `imprimibilidade` com nível `erro`
+(os avisos já foram mostrados no 1e), e o volume de cada slot batendo com a soma dos
 volumes dos corpos na validação (diferença acima de 1 % é sinal de corpo
 perdido). Se o agrupamento recusar (corpo sem `slotN_`, slot fora do limite, duas
 cores num slot, unidade errada), corrija no Fusion e exporte de novo.
@@ -251,6 +271,10 @@ Um arquivo. Nada de ZIP, nada de pasta com várias peças soltas, nada de STL.
 python scripts/fatiar.py "<pasta_saida>/<nome-da-peca>.3mf" --abrir --modelador fusion --documento "<nome no modelador>"
 ```
 
+Lote: acrescente `--copias N` com a quantidade do passo 2. O script monta uma grade na
+mesma placa (5 mm entre cópias, longe da torre de purga). Se não couberem todas, ele
+sai com código 2 e diz `cabem` e quantas `placas` seriam: pergunte ao usuário se
+fatia as que cabem (`--maximo`) ou se reduz a quantidade.
 Material diferente de PLA em algum slot (PETG, PLA Matte, PLA Silk, TPU): acrescente
 `--materiais slot1=PLA,slot2=PETG`. Sem isso, todo slot usa `filamento_padrao`. O
 relatório traz `perfis_filamento` e avisa mistura ruim (PLA com PETG não gruda, TPU
@@ -263,7 +287,8 @@ seguirem múltiplos da camada), fatia, grava em
 registro local. Ele não fala com a impressora.
 
 O JSON traz `tempo_s`, `peso_g`, `camadas`, `camada_mm`, `dimensoes_mm`,
-`filamentos` e `avisos`. Compare `dimensoes_mm` com o que o modelador mostrou. Se o
+`filamentos` e `avisos`; no lote, também `copias` e `por_unidade` (tempo, peso e
+gramas por cópia). Compare `dimensoes_mm` com o que o modelador mostrou. Se o
 script achar divergência de camada, de filamentos ou de dimensões, ele sai com
 erro, e o erro é real: corrija a causa.
 
