@@ -68,7 +68,7 @@ flowchart LR
 | **1** | 🧩 **Model, validate and show** | The agent builds a **parametric** design in Fusion, by script. Each color is a separate body (`slotN_description`). An automatic validation runs and the part stays open in Fusion for you to rotate and inspect. |
 | **2** | 👤 **Wait for the OK** | Mandatory stop. If you ask for changes, the agent edits the parameters in the **same document**, validates again and saves a new version. |
 | **3** | 📦 **Export the `.3mf`** | Only after the OK. A single `.3mf` with **one object per AMS slot**, 0.12 mm layers. No STL, no ZIP, no folder of loose files. |
-| **4** | 🔪 **Slice by script** | `scripts/fatiar.py` uses the Bambu Studio CLI, with no clicks and no dialogs, and checks layer height, filaments and **dimensions**. Works in any agent with a terminal. |
+| **4** | 🔪 **Slice by script** | `scripts/fatiar.py` uses the Bambu Studio CLI, with no clicks and no dialogs, and checks layer height, filaments and **dimensions**. `--materiais slot2=PETG` picks a filament per slot. Works in any agent with a terminal. |
 | **5** | 🔍 **Open and check** | The sliced file opens in Bambu Studio already colored, for you to check. |
 | **6** | ⏱️ **Ready to print** | Shows the **estimated time** and **grams per filament**. **The skill never prints:** you are the one who clicks *Print plate*. |
 

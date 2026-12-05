@@ -1,10 +1,12 @@
 """Fatia um .3mf da skill pelo CLI do Bambu Studio, sem interface e sem clique.
 
-    python fatiar.py <peca>.3mf [--abrir] [--modelador fusion] [--documento "Nome"]
+    python fatiar.py <peca>.3mf [--materiais slot1=PLA,slot2=PETG] [--abrir]
+                     [--modelador fusion] [--documento "Nome"]
 
 Grava em <pasta da peça>/_fatiados/<peca>/<peca>.gcode.3mf e devolve JSON com tempo,
 gramas, camadas e dimensões. Anota a peça no registro local. --abrir mostra o resultado
-no Bambu Studio.
+no Bambu Studio. --materiais escolhe o filamento de cada slot (PLA, PLA Matte, PLA Silk,
+PETG, TPU ou o nome completo de um perfil); slot sem material usa o filamento padrão.
 
 ESTE SCRIPT NÃO IMPRIME. Não fala com a impressora: quem manda imprimir é o usuário, no
 botão Print plate.
@@ -140,8 +142,33 @@ def _mover_fatiado(arquivo, destino, nome, avisos):
         return alternativo
 
 
-def processar(entrada, config, bambu, *, executar=subprocess.run):
-    """Do .3mf da skill ao fatiado conferido. Devolve o relatório."""
+def ler_materiais(texto):
+    """"slot1=PLA,slot2=PETG" → {"slot1": "PLA", "slot2": "PETG"}."""
+    materiais = {}
+    for item in filter(None, (p.strip() for p in (texto or "").split(","))):
+        slot, sinal, material = item.partition("=")
+        slot, material = slot.strip().lower(), material.strip()
+        if not sinal or not material or not slot.startswith("slot") or not slot[4:].isdigit():
+            raise ValueError(f"--materiais: {item!r} não é slotN=MATERIAL")
+        materiais[slot] = material
+    return materiais
+
+
+def perfis_dos_slots(slots, materiais, config):
+    """Perfil de filamento de cada slot e o material que o usuário pediu."""
+    sobrando = set(materiais) - {s["slot"] for s in slots}
+    if sobrando:
+        raise ValueError(f"--materiais cita slot que a peça não tem: {', '.join(sorted(sobrando))}")
+    padrao = config["bambu_studio"]["filamento_padrao"]
+    return [cfg.perfil_do_material(materiais[s["slot"]], config) if s["slot"] in materiais
+            else padrao for s in slots]
+
+
+def processar(entrada, config, bambu, *, materiais=None, executar=subprocess.run):
+    """Do .3mf da skill ao fatiado conferido. Devolve o relatório.
+
+    `materiais` ({"slot2": "PETG"}) troca o perfil de filamento de cada slot citado.
+    """
     entrada = Path(entrada)
     maquina = config["maquina"]
     mesa = maquina["mesa_mm"]
@@ -165,13 +192,17 @@ def processar(entrada, config, bambu, *, executar=subprocess.run):
     elif versao != perfis.VERSAO_TESTADA:
         avisos.append(f"Bambu Studio {versao}: testado na {perfis.VERSAO_TESTADA}.")
     perfis_bbl = perfis.pasta_perfis(bambu["exe"])
+    filamentos = None
+    if materiais:
+        filamentos = perfis_dos_slots(slots, materiais, config)
+        avisos += perfis.combinacoes(perfis_bbl, filamentos, secao["mesa"])
 
     destino = entrada.parent / PASTA_FATIADOS / entrada.stem
     destino.mkdir(parents=True, exist_ok=True)
     ultimo_erro = None
     with tempfile.TemporaryDirectory(dir=destino) as temporario:
         pasta = Path(temporario)
-        base = perfis.config_base(perfis_bbl, secao, cores, versao)
+        base = perfis.config_base(perfis_bbl, secao, cores, versao, filamentos)
         for y_base in Y_TORRE:
             y_torre = round(y_base * mesa / MESA_DE_REFERENCIA_MM, 3)
             posicao = projeto_bambu.posicionar(largura, profundidade, len(slots), y_torre, mesa)
@@ -193,7 +224,7 @@ def processar(entrada, config, bambu, *, executar=subprocess.run):
             medidas = _dimensoes(resultado)
             conferir(resumo, medidas, esperado, float(configuracao["layer_height"]), slots)
             final = _mover_fatiado(arquivo, destino, entrada.stem, avisos)
-            return {
+            relatorio = {
                 "arquivo": str(final),
                 "tempo_s": resumo.tempo_estimado_s,
                 "peso_g": resumo.peso_g,
@@ -206,6 +237,11 @@ def processar(entrada, config, bambu, *, executar=subprocess.run):
                 ],
                 "avisos": avisos + list(resumo.avisos),
             }
+            if filamentos:
+                relatorio["perfis_filamento"] = {
+                    s["slot"]: nome for s, nome in zip(slots, filamentos, strict=True)
+                }
+            return relatorio
     if ultimo_erro:
         raise ErroFatiamento(
             f"Sem lugar para a torre de purga nesta mesa. {ultimo_erro}", ultimo_erro.codigo
@@ -224,6 +260,8 @@ def abrir_no_bambu(exe, arquivo):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("entrada", help=".3mf gerado no passo 3")
+    parser.add_argument("--materiais", metavar="slot1=PLA,slot2=PETG",
+                        help="filamento de cada slot; padrão: bambu_studio.filamento_padrao")
     parser.add_argument("--abrir", action="store_true", help="mostra o fatiado no Bambu Studio")
     parser.add_argument("--modelador", help="fusion ou blender, para o registro")
     parser.add_argument("--documento", help="nome do documento no modelador, para o registro")
@@ -243,7 +281,8 @@ def main(argv=None):
         cfg.imprimir_json({"erro": bambu.get("erro") or "Bambu Studio não encontrado."})
         return 4
     try:
-        relatorio = processar(args.entrada, config, bambu)
+        relatorio = processar(args.entrada, config, bambu,
+                              materiais=ler_materiais(args.materiais))
     except ErroFatiamento as erro:
         cfg.imprimir_json({"erro": str(erro), "codigo": erro.codigo})
         return 3

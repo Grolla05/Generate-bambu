@@ -251,6 +251,11 @@ Um arquivo. Nada de ZIP, nada de pasta com várias peças soltas, nada de STL.
 python scripts/fatiar.py "<pasta_saida>/<nome-da-peca>.3mf" --abrir --modelador fusion --documento "<nome no modelador>"
 ```
 
+Material diferente de PLA em algum slot (PETG, PLA Matte, PLA Silk, TPU): acrescente
+`--materiais slot1=PLA,slot2=PETG`. Sem isso, todo slot usa `filamento_padrao`. O
+relatório traz `perfis_filamento` e avisa mistura ruim (PLA com PETG não gruda, TPU
+no AMS, mesas muito diferentes): repasse o aviso e deixe o usuário decidir.
+
 Sem clique e sem diálogo. O script monta um projeto nativo do Bambu Studio com
 os perfis da configuração (0,12 mm, e primeira camada de 0,24 mm para as alturas
 seguirem múltiplos da camada), fatia, grava em

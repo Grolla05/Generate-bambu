@@ -42,18 +42,39 @@ MAQUINAS = {
         "impressora": "Bambu Lab A1 0.4 nozzle",
         "processo": "0.12mm Fine @BBL A1",
         "filamento_padrao": "Bambu PLA Basic @BBL A1",
+        "filamentos": {
+            "PLA": "Bambu PLA Basic @BBL A1",
+            "PLA Matte": "Bambu PLA Matte @BBL A1",
+            "PLA Silk": "Bambu PLA Silk+ @BBL A1",
+            "PETG": "Bambu PETG HF @BBL A1",
+            "TPU": "Bambu TPU 95A HF @BBL A1",
+        },
     },
     "A1 mini": {
         "mesa_mm": 180, "limite_mm": 175, "slots": 4,
         "impressora": "Bambu Lab A1 mini 0.4 nozzle",
         "processo": "0.12mm Fine @BBL A1M",
         "filamento_padrao": "Bambu PLA Basic @BBL A1M",
+        "filamentos": {
+            "PLA": "Bambu PLA Basic @BBL A1M",
+            "PLA Matte": "Bambu PLA Matte @BBL A1M",
+            "PLA Silk": "Bambu PLA Silk+ @BBL A1M",
+            "PETG": "Bambu PETG HF @BBL A1M",
+            "TPU": "Bambu TPU 95A HF @BBL A1M",
+        },
     },
     "P1S": {
         "mesa_mm": 256, "limite_mm": 250, "slots": 4,
         "impressora": "Bambu Lab P1S 0.4 nozzle",
         "processo": "0.12mm Fine @BBL P1P",
         "filamento_padrao": "Bambu PLA Basic @BBL P1S 0.4 nozzle",
+        "filamentos": {
+            "PLA": "Bambu PLA Basic @BBL P1S 0.4 nozzle",
+            "PLA Matte": "Bambu PLA Matte @BBL P1S 0.4 nozzle",
+            "PLA Silk": "Bambu PLA Silk+ @BBL P1S 0.4 nozzle",
+            "PETG": "Bambu PETG HF @BBL P1S 0.4 nozzle",
+            "TPU": "Bambu TPU 95A HF @BBL P1S",
+        },
     },
 }
 _CAMPOS_MAQUINA = ("mesa_mm", "limite_mm", "slots")
@@ -70,6 +91,8 @@ PADRAO = {
         "processo": "0.12mm Fine @BBL A1",
         "filamento_padrao": "Bambu PLA Basic @BBL A1",
         "mesa": "Textured PEI Plate",
+        # Material → perfil de filamento, por cima do preset da máquina (F4).
+        "filamentos": {},
     },
     "impressora": {"host": None, "serial": None},
     "modelador": {"preferido": None, "blender_exe": None},
@@ -194,6 +217,26 @@ def escolher_maquina(nome, caminho=None):
     config["bambu_studio"].update({k: preset[k] for k in _CAMPOS_PERFIS})
     _gravar(caminho, config)
     return config
+
+
+def filamentos(config):
+    """{material: perfil} do preset da máquina, com o que o usuário pôs por cima."""
+    preset = MAQUINAS.get(config["maquina"].get("modelo"), {}).get("filamentos", {})
+    return {**preset, **(config["bambu_studio"].get("filamentos") or {})}
+
+
+def perfil_do_material(material, config):
+    """Perfil de filamento de um material (PLA, PETG...) ou o próprio nome se já é perfil."""
+    if "@" in material:
+        return material
+    tabela = filamentos(config)
+    for nome, perfil_ in tabela.items():
+        if nome.casefold() == material.strip().casefold():
+            return perfil_
+    raise ValueError(
+        f"material desconhecido: {material!r}; use {', '.join(tabela) or 'um nome de perfil'}"
+        " ou o nome completo do perfil (com @BBL)"
+    )
 
 
 def limites_maquina(caminho=None):
