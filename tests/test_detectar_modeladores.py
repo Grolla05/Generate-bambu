@@ -1,6 +1,7 @@
 """Testa a escolha do modelador: a tabela é o contrato do passo 0."""
 
 import json
+import os
 
 import config as cfg
 import detectar_modeladores as dm
@@ -98,3 +99,49 @@ def test_uso_do_blender_vem_dos_recentes(tmp_path, monkeypatch):
     monkeypatch.setenv("APPDATA", str(tmp_path))
 
     assert dm.uso_blender() == arquivo.stat().st_mtime
+
+
+def test_uso_do_fusion_vem_das_pastas_de_usuario(tmp_path, monkeypatch):
+    base = tmp_path / "Autodesk/Autodesk Fusion 360"
+    usuario = base / "Y9Y2VY54L3HLCZLU"
+    (usuario / "W.login").mkdir(parents=True)
+    (usuario / "Options").mkdir()
+    os.utime(usuario / "W.login", (1000, 1000))
+    os.utime(usuario / "Options", (2000, 2000))
+    for nome in ("UnknownUser", "CER_AutoPop", "CrashRecovery", "Electron"):
+        (base / nome / "item").mkdir(parents=True)
+        os.utime(base / nome / "item", (9000, 9000))
+    (base / "lrp_storage.sqlite").touch()
+    os.utime(base / "lrp_storage.sqlite", (9000, 9000))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+
+    assert dm.uso_fusion() == 2000
+
+
+def test_uso_do_fusion_sem_pasta(tmp_path, monkeypatch):
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+
+    assert dm.uso_fusion() is None
+
+
+def test_uso_do_fusion_sem_localappdata(monkeypatch):
+    monkeypatch.delenv("LOCALAPPDATA", raising=False)
+
+    assert dm.uso_fusion() is None
+
+
+@pytest.mark.parametrize("fusion, blender, esperado", [(2, 1, "fusion"), (1, 2, "blender")])
+def test_main_escolhe_o_usado_por_ultimo(fusion, blender, esperado, tmp_path, monkeypatch,
+                                         capsys):
+    monkeypatch.setenv("GENERATE_BAMBU_CONFIG", str(tmp_path / "config.json"))
+    monkeypatch.setattr(dm, "achar_fusion", lambda: "C:/falso/Fusion360.exe")
+    monkeypatch.setattr(dm, "achar_blender", lambda _config: "C:/falso/blender.exe")
+    monkeypatch.setattr(dm.diagnostico, "testar_mcp", lambda _url: {"estado": "porta_fechada"})
+    monkeypatch.setattr(dm, "uso_fusion", lambda: fusion)
+    monkeypatch.setattr(dm, "uso_blender", lambda: blender)
+
+    assert dm.main(["--tipo", "qualquer"]) == 0
+    escolha = json.loads(capsys.readouterr().out)["escolha"]
+
+    assert escolha["modelador"] == esperado
+    assert escolha["motivo"] == "Foi o usado por último."
