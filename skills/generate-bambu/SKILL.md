@@ -58,7 +58,7 @@ Arquivos desta skill (leia sob demanda):
 | `helpers/agrupar_3mf.py` | passo 3 sem terminal — o Fusion importa este arquivo |
 | `scripts/diagnostico.py` | passo 0 — o que está pronto nesta máquina |
 | `scripts/fatiar.py` | passo 4 — fatia sem clique e devolve tempo e gramas |
-| `scripts/slicers/` | passo 4 com Orca, PrusaSlicer ou Cura (`slicer.nome`) |
+| `scripts/slicers/__init__.py` | passo 4 com Orca, PrusaSlicer ou Cura (`slicer.nome`); G-code em `scripts/slicers/gcode.py` |
 | `scripts/status.py` | passo 6 e depois — só leitura, e só se o usuário pedir |
 | `scripts/registro.py` | depois do passo 6 — linha pronta para levar a uma nota |
 | `scripts/config.py` | pasta de saída, Bambu Studio, máquina, projeto do Fusion |
