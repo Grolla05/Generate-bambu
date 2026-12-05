@@ -76,6 +76,20 @@ def test_refatiar_mantem_o_id_e_vale_a_ultima(config):
     assert len(rg.caminho_registro().read_text(encoding="utf-8").splitlines()) == 2
 
 
+def test_refatiar_vira_a_ultima_peca(config, capsys):
+    _anotar(config, "chaveiro")
+    _anotar(config, "placa")
+    rg.anotar({**RELATORIO, "peso_g": 40.0}, "chaveiro", None, config)
+
+    pecas, _ = rg.ler()
+    assert list(pecas) == ["A02", "A01"]
+
+    assert rg.main(["linha"]) == 0
+    saida = json.loads(capsys.readouterr().out)
+    assert saida["id"] == "A01"
+    assert "| 40,0 |" in saida["linha"]
+
+
 def test_linha_corrompida_e_pulada(config):
     _anotar(config)
     with rg.caminho_registro().open("a", encoding="utf-8") as saida:
