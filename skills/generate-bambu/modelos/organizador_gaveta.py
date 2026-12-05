@@ -1,0 +1,110 @@
+"""Organizador de gaveta em grade: bandeja aberta com divisórias, uma cor.
+
+slot1 = bandeja. Mude só o bloco de parâmetros e rode o arquivo inteiro com
+fusion_mcp_execute (featureType "script"), com HELPERS apontando para a pasta helpers/
+da skill. Parede e divisória têm a mesma espessura, em camadas (fica múltipla de 0,12 e
+acima dos 0,8 mm de fdm-a1.md); cada divisória é uma extrusão própria somada à bandeja.
+"""
+import importlib
+import json
+import os
+import sys
+
+import adsk.core
+import adsk.fusion
+
+# --- parâmetros (mm) --------------------------------------------------------
+COMPRIMENTO = 150.0
+LARGURA = 100.0
+ALTURA_CAMADAS = 334   # 334 x 0,12 = 40,08 mm
+PAREDE_CAMADAS = 13    # 13 x 0,12 = 1,56 mm (parede, fundo e divisória)
+COLUNAS = 3
+LINHAS = 2
+COR = '#16a085'
+# ----------------------------------------------------------------------------
+
+HELPERS = r'<pasta da skill>/helpers'   # o agente troca pela pasta real da skill
+CAMADA = 0.12
+NB = adsk.fusion.FeatureOperations.NewBodyFeatureOperation
+JOIN = adsk.fusion.FeatureOperations.JoinFeatureOperation
+CUT = adsk.fusion.FeatureOperations.CutFeatureOperation
+
+
+def carregar_kit():
+    """Importa helpers/fusion_kit.py da skill, sempre recarregado.
+
+    Rodando o arquivo de dentro da skill, acha a pasta sozinho; colado no
+    fusion_mcp_execute, precisa de HELPERS com a pasta helpers/ real.
+    """
+    pasta = HELPERS
+    if pasta.startswith('<'):
+        try:
+            pasta = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, 'helpers')
+        except NameError:
+            pasta = ''
+    pasta = os.path.normpath(pasta) if pasta else ''
+    if not pasta or not os.path.isfile(os.path.join(pasta, 'fusion_kit.py')):
+        raise RuntimeError(f'fusion_kit.py não encontrado em {pasta!r}: '
+                           'ponha em HELPERS a pasta helpers/ da skill')
+    if pasta not in sys.path:
+        sys.path.insert(0, pasta)
+    import fusion_kit
+    return importlib.reload(fusion_kit)
+
+
+def run(context):
+    parede = PAREDE_CAMADAS * CAMADA
+    if parede < 0.8:
+        raise RuntimeError('parede abaixo de 0,8 mm some no slicer')
+    if COLUNAS < 1 or LINHAS < 1:
+        raise RuntimeError('COLUNAS e LINHAS começam em 1')
+
+    kit = carregar_kit()
+    cm = kit.cm
+    app, des, root = kit.documento_novo()
+    VI = adsk.core.ValueInput
+    P = adsk.core.Point3D.create
+    ext = root.features.extrudeFeatures
+    up = des.userParameters
+    up.add('camada', VI.createByString(f'{CAMADA} mm'), 'mm', 'altura de camada')
+    up.add('altura', VI.createByString(f'{ALTURA_CAMADAS} * camada'), 'mm', 'bandeja')
+    up.add('parede', VI.createByString(f'{PAREDE_CAMADAS} * camada'), 'mm', 'parede e fundo')
+
+    sk = root.sketches.add(root.xYConstructionPlane)
+    sk.sketchCurves.sketchLines.addCenterPointRectangle(
+        P(0, 0, 0), P(cm(COMPRIMENTO / 2), cm(LARGURA / 2), 0))
+    bandeja = ext.addSimple(sk.profiles.item(0), VI.createByString('altura'), NB).bodies.item(0)
+    bandeja.name = 'slot1_bandeja'
+    topo = max(bandeja.faces, key=lambda f: f.centroid.z)
+    faces = adsk.core.ObjectCollection.create()
+    faces.add(topo)
+    si = root.features.shellFeatures.createInput(faces, False)
+    si.insideThickness = VI.createByString('parede')
+    root.features.shellFeatures.add(si)
+
+    # divisórias: do fundo (z = parede) até a borda, uma extrusão por divisória
+    plano = kit.plano_em(root, 'parede')
+    meio_c, meio_l = COMPRIMENTO / 2 - parede, LARGURA / 2 - parede
+    retangulos = []
+    for i in range(1, COLUNAS):
+        x = -meio_c + 2 * meio_c * i / COLUNAS
+        retangulos.append(((x, 0), (x + parede / 2, meio_l)))
+    for j in range(1, LINHAS):
+        y = -meio_l + 2 * meio_l * j / LINHAS
+        retangulos.append(((0, y), (meio_c, y + parede / 2)))
+    for (cx, cy), (qx, qy) in retangulos:
+        skd = root.sketches.add(plano)
+        skd.sketchCurves.sketchLines.addCenterPointRectangle(
+            P(cm(cx), cm(cy), 0), P(cm(qx), cm(qy), 0))
+        di = ext.createInput(skd.profiles.item(0), JOIN)
+        di.setDistanceExtent(False, VI.createByString('altura - parede'))
+        di.participantBodies = [bandeja]
+        ext.add(di)
+    kit.colorir(bandeja, COR)
+
+    app.activeViewport.fit()
+    print(json.dumps(dict(peca='organizador_gaveta', divisorias=len(retangulos),
+                          compartimento_mm=[round(2 * meio_c / COLUNAS - parede, 1),
+                                            round(2 * meio_l / LINHAS - parede, 1)],
+                          total_mm=[COMPRIMENTO, LARGURA, round(ALTURA_CAMADAS * CAMADA, 2)],
+                          slots={1: COR}), ensure_ascii=False))

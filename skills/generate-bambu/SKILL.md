@@ -48,7 +48,7 @@ Arquivos desta skill (leia sob demanda):
 | Arquivo | Quando |
 |---|---|
 | `referencias/fusion-api.md` | peça no Fusion — receitas testadas de script, validação, cor, exportação |
-| `modelos/` | peça no Fusion que casa com chaveiro, porta-copo, placa com texto, vaso ou caixa com tampa — ponto de partida já testado |
+| `modelos/` | peça no Fusion que casa com chaveiro, porta-copo, placa com texto, vaso, caixa com tampa, engrenagem, suporte de celular, tag de mala, organizador de gaveta, porta-cartão ou plaquinha de mesa — ponto de partida (o README diz quais ainda não rodaram no Fusion) |
 | `helpers/fusion_kit.py` | peça no Fusion — funções comuns dos modelos (cor, texto, arestas); o modelo importa |
 | `referencias/blender-api.md` | peça no Blender — receitas testadas |
 | `helpers/blender_3mf.py` | peça no Blender — importe no script |
@@ -127,9 +127,10 @@ qual pasta usar e grave com `python scripts/config.py definir pasta_saida
 "<pasta>"`.
 
 **8. Qual impressora?** O `diagnostico.py` mostra `maquina`. Para trocar, `python
-scripts/config.py maquina "A1 mini"` (ou `A1`, `P1S`). Se `impressao_testada` vier
-`false`, diga em uma linha que esse modelo foi conferido até o fatiamento, nunca
-impresso.
+scripts/config.py maquina "A1 mini"` (ou `A1`, `A1 sem AMS`, `P1S`, `P1P`, `X1C`,
+`P2S`). Sem AMS (carretel externo) é `A1 sem AMS`: um slot, uma cor. Se
+`impressao_testada` vier `false`, diga em uma linha que esse modelo nunca imprimiu pela
+skill (A1 mini e P1S foram até o fatiamento; P1P, X1C e P2S só têm os perfis conferidos).
 
 `referencias/limites.md` tem a triagem completa.
 

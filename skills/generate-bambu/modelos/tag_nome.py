@@ -1,0 +1,111 @@
+"""Tag de mala ou mochila: placa com rasgo para a alça e nome em relevo, duas cores.
+
+slot1 = placa, slot2 = nome (uma letra por corpo, todas slot2_). Mude só o bloco de
+parâmetros e rode o arquivo inteiro com fusion_mcp_execute (featureType "script"), com
+HELPERS apontando para a pasta helpers/ da skill. O nome encolhe até caber ao lado do
+rasgo; abaixo de TEXTO_MIN_MM o script para com erro.
+"""
+import importlib
+import json
+import os
+import sys
+
+import adsk.core
+import adsk.fusion
+
+# --- parâmetros (mm) --------------------------------------------------------
+NOME = 'Maria Clara'
+LARGURA = 85.0
+ALTURA = 45.0
+RAIO_CANTO = 6.0
+RASGO = (5.0, 22.0)    # largura x comprimento do rasgo da alça
+MARGEM = 4.0
+BASE_CAMADAS = 25      # 25 x 0,12 = 3,00 mm
+RELEVO_CAMADAS = 7     # 7 x 0,12 = 0,84 mm
+FONTE = 'Arial Black'
+TEXTO_MIN_MM = 6.0
+COR_BASE = '#c0392b'
+COR_TEXTO = '#ffffff'
+# ----------------------------------------------------------------------------
+
+HELPERS = r'<pasta da skill>/helpers'   # o agente troca pela pasta real da skill
+CAMADA = 0.12
+NB = adsk.fusion.FeatureOperations.NewBodyFeatureOperation
+JOIN = adsk.fusion.FeatureOperations.JoinFeatureOperation
+CUT = adsk.fusion.FeatureOperations.CutFeatureOperation
+
+
+def carregar_kit():
+    """Importa helpers/fusion_kit.py da skill, sempre recarregado.
+
+    Rodando o arquivo de dentro da skill, acha a pasta sozinho; colado no
+    fusion_mcp_execute, precisa de HELPERS com a pasta helpers/ real.
+    """
+    pasta = HELPERS
+    if pasta.startswith('<'):
+        try:
+            pasta = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, 'helpers')
+        except NameError:
+            pasta = ''
+    pasta = os.path.normpath(pasta) if pasta else ''
+    if not pasta or not os.path.isfile(os.path.join(pasta, 'fusion_kit.py')):
+        raise RuntimeError(f'fusion_kit.py não encontrado em {pasta!r}: '
+                           'ponha em HELPERS a pasta helpers/ da skill')
+    if pasta not in sys.path:
+        sys.path.insert(0, pasta)
+    import fusion_kit
+    return importlib.reload(fusion_kit)
+
+
+def run(context):
+    if RASGO[1] > ALTURA - 2 * MARGEM:
+        raise RuntimeError('o rasgo não cabe na altura da tag')
+
+    kit = carregar_kit()
+    cm = kit.cm
+    app, des, root = kit.documento_novo()
+    VI = adsk.core.ValueInput
+    P = adsk.core.Point3D.create
+    ext = root.features.extrudeFeatures
+    up = des.userParameters
+    up.add('camada', VI.createByString(f'{CAMADA} mm'), 'mm', 'altura de camada')
+    up.add('base', VI.createByString(f'{BASE_CAMADAS} * camada'), 'mm', 'placa')
+    up.add('relevo', VI.createByString(f'{RELEVO_CAMADAS} * camada'), 'mm', 'nome')
+
+    x_rasgo = -LARGURA / 2 + MARGEM + RASGO[0] / 2
+    sk = root.sketches.add(root.xYConstructionPlane)
+    R = sk.sketchCurves.sketchLines.addCenterPointRectangle
+    R(P(0, 0, 0), P(cm(LARGURA / 2), cm(ALTURA / 2), 0))
+    R(P(cm(x_rasgo), 0, 0), P(cm(x_rasgo + RASGO[0] / 2), cm(RASGO[1] / 2), 0))
+    base = ext.addSimple(kit.perfil_por_area(sk), VI.createByString('base'), NB).bodies.item(0)
+    base.name = 'slot1_base'
+
+    # arredonda só os quatro cantos de fora: o rasgo é estreito demais para o raio
+    cantos = adsk.core.ObjectCollection.create()
+    for ed in kit.arestas_verticais(base):
+        g = ed.startVertex.geometry
+        if abs(abs(g.x) - cm(LARGURA / 2)) < 1e-6 and abs(abs(g.y) - cm(ALTURA / 2)) < 1e-6:
+            cantos.add(ed)
+    fi = root.features.filletFeatures.createInput()
+    fi.edgeSetInputs.addConstantRadiusEdgeSet(cantos, VI.createByString(f'{RAIO_CANTO} mm'), True)
+    root.features.filletFeatures.add(fi)
+    kit.colorir(base, COR_BASE)
+
+    sk2 = root.sketches.add(kit.plano_em(root, 'base'))
+    x0 = x_rasgo + RASGO[0] / 2 + MARGEM
+    x1 = LARGURA / 2 - MARGEM
+    txt, alt = kit.texto_que_cabe(sk2, NOME, x0, x1, ALTURA - 2 * MARGEM, FONTE)
+    if alt < TEXTO_MIN_MM:
+        raise RuntimeError(f'nome a {alt:.1f} mm fica abaixo de {TEXTO_MIN_MM} mm: '
+                           'encurte o nome ou aumente LARGURA')
+    letras = ext.addSimple(txt, VI.createByString('relevo'), NB)
+    for i in range(letras.bodies.count):
+        b = letras.bodies.item(i)
+        b.name = f'slot2_texto_{i + 1}'
+        kit.colorir(b, COR_TEXTO)
+
+    app.activeViewport.fit()
+    print(json.dumps(dict(peca='tag_nome', texto_mm=round(alt, 2),
+                          total_mm=[LARGURA, ALTURA,
+                                    round((BASE_CAMADAS + RELEVO_CAMADAS) * CAMADA, 2)],
+                          slots={1: COR_BASE, 2: COR_TEXTO}), ensure_ascii=False))
