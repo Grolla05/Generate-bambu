@@ -308,7 +308,8 @@ vira plástico e tempo de máquina a partir desse clique.
 ## Depois: registrar
 
 O `fatiar.py` já anotou a peça em `~/.generate-bambu/registro.jsonl`, e o relatório
-traz `registro.id`. Refatiar mantém o mesmo id. Quem fatiou à mão pelo plano B anota com
+traz `registro.id`. Refatiar o mesmo arquivo mantém o mesmo id; outra peça com o mesmo
+nome em outra pasta ganha id novo. Para forçar um id, passe `--id A07`. Quem fatiou à mão pelo plano B anota com
 `python scripts/registro.py adicionar <fatiado>`.
 
 Para levar a peça a uma nota, rode `python scripts/registro.py linha`, que devolve a

@@ -227,10 +227,14 @@ def main(argv=None):
     parser.add_argument("--abrir", action="store_true", help="mostra o fatiado no Bambu Studio")
     parser.add_argument("--modelador", help="fusion ou blender, para o registro")
     parser.add_argument("--documento", help="nome do documento no modelador, para o registro")
+    parser.add_argument("--id", dest="id_peca",
+                        help="força o id no registro (ex. A07)")
     args = parser.parse_args(argv)
 
     try:
         config = cfg.carregar()
+        if args.id_peca is not None:
+            registro.validar_id(args.id_peca, config["registro"]["prefixo_id"])
     except ValueError as erro:
         cfg.imprimir_json({"erro": str(erro)})
         return 2
@@ -250,7 +254,7 @@ def main(argv=None):
     try:
         relatorio["registro"] = registro.anotar(
             relatorio, Path(args.entrada).stem, args.entrada, config,
-            modelador=args.modelador, documento=args.documento,
+            modelador=args.modelador, documento=args.documento, id_peca=args.id_peca,
         )
     except OSError as erro:
         relatorio["avisos"].append(f"Registro local não gravado: {erro}")
