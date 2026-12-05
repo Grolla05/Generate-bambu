@@ -81,7 +81,7 @@ flowchart LR
 
 ### 🧱 Peças-base
 
-Para os pedidos mais comuns o agente não começa do zero: [`modelos/`](skills/generate-bambu/modelos/) tem cinco scripts já rodados e validados no Fusion (chaveiro, porta-copo, placa com texto, vaso, caixa com tampa). Ele muda só o bloco de parâmetros do topo e roda o arquivo.
+Para os pedidos mais comuns o agente não começa do zero: [`modelos/`](skills/generate-bambu/modelos/) tem cinco scripts já rodados e validados no Fusion (chaveiro, porta-copo, placa com texto, vaso, caixa com tampa) e seis novos ainda por rodar lá (engrenagem, suporte de celular, tag de mala, organizador de gaveta, porta-cartão, plaquinha de mesa). Ele muda só o bloco de parâmetros do topo e roda o arquivo.
 
 ---
 
@@ -318,11 +318,13 @@ Generate-bambu/
 │           ├── detectar_modeladores.py  # qual modelador usar
 │           ├── validar.py          # imprimibilidade: parede fina, corpo flutuando, balanço
 │           ├── fatiar.py           # fatia pelo CLI do Bambu Studio
+│           ├── slicers/            # OrcaSlicer (mesmo fluxo), PrusaSlicer e Cura (G-code)
 │           ├── projeto_bambu.py    # monta o projeto nativo
 │           ├── miniatura.py        # miniatura PNG vista de cima, só stdlib
 │           ├── perfis.py           # resolve os perfis instalados
 │           ├── bambu_3mf.py        # lê tempo e gramas do fatiado
 │           ├── registro.py         # registro local de cada peça fatiada
+│           ├── cores.py            # distância de cor ΔE2000 e mapa dos slots no AMS
 │           └── status.py           # estado da impressora, só leitura
 ├── .github/
 │   └── workflows/

@@ -48,7 +48,7 @@ Arquivos desta skill (leia sob demanda):
 | Arquivo | Quando |
 |---|---|
 | `referencias/fusion-api.md` | peça no Fusion — receitas testadas de script, validação, cor, exportação |
-| `modelos/` | peça no Fusion que casa com chaveiro, porta-copo, placa com texto, vaso ou caixa com tampa — ponto de partida já testado |
+| `modelos/` | peça no Fusion que casa com chaveiro, porta-copo, placa com texto, vaso, caixa com tampa, engrenagem, suporte de celular, tag de mala, organizador de gaveta, porta-cartão ou plaquinha de mesa — ponto de partida (o README diz quais ainda não rodaram no Fusion) |
 | `helpers/fusion_kit.py` | peça no Fusion — funções comuns dos modelos (cor, texto, arestas); o modelo importa |
 | `referencias/blender-api.md` | peça no Blender — receitas testadas |
 | `helpers/blender_3mf.py` | peça no Blender — importe no script |
@@ -58,6 +58,7 @@ Arquivos desta skill (leia sob demanda):
 | `helpers/agrupar_3mf.py` | passo 3 sem terminal — o Fusion importa este arquivo |
 | `scripts/diagnostico.py` | passo 0 — o que está pronto nesta máquina |
 | `scripts/fatiar.py` | passo 4 — fatia sem clique e devolve tempo e gramas |
+| `scripts/slicers/__init__.py` | passo 4 com Orca, PrusaSlicer ou Cura (`slicer.nome`); G-code em `scripts/slicers/gcode.py` |
 | `scripts/status.py` | passo 6 e depois — só leitura, e só se o usuário pedir |
 | `scripts/registro.py` | depois do passo 6 — linha pronta para levar a uma nota |
 | `scripts/config.py` | pasta de saída, Bambu Studio, máquina, projeto do Fusion |
@@ -127,9 +128,18 @@ qual pasta usar e grave com `python scripts/config.py definir pasta_saida
 "<pasta>"`.
 
 **8. Qual impressora?** O `diagnostico.py` mostra `maquina`. Para trocar, `python
-scripts/config.py maquina "A1 mini"` (ou `A1`, `P1S`). Se `impressao_testada` vier
-`false`, diga em uma linha que esse modelo foi conferido até o fatiamento, nunca
-impresso.
+scripts/config.py maquina "A1 mini"` (ou `A1`, `A1 sem AMS`, `P1S`, `P1P`, `X1C`,
+`P2S`). Sem AMS (carretel externo) é `A1 sem AMS`: um slot, uma cor. Se
+`impressao_testada` vier `false`, diga em uma linha que esse modelo nunca imprimiu pela
+skill (A1 mini e P1S foram até o fatiamento; P1P, X1C e P2S só têm os perfis conferidos).
+
+**9. Qual fatiador?** O padrão é o Bambu Studio, e todo este fluxo foi feito para ele.
+Se o usuário usar outro, grave `slicer.nome` (`orca`, `prusa` ou `cura`) e, se o
+`diagnostico.py` não achar em `outros_slicers`, o caminho em `slicer.exe`. O Orca segue
+o mesmo projeto e os mesmos perfis BBL. Prusa e Cura saem em G-code: precisam de
+`slicer.perfis` (os `.ini` exportados do PrusaSlicer) ou `slicer.definicao` (o
+`.def.json` da impressora no Cura), e recusam peça multicor em impressora Bambu (não
+comandam o AMS).
 
 `referencias/limites.md` tem a triagem completa.
 
@@ -314,7 +324,14 @@ carregados. Não afirme o que está na tela sem ver: sem captura de tela, pergun
 **Sobre os rolos.** Cada `slotN` deveria estar na bandeja N do AMS, mas quem casa
 filamento com bandeja é a janela de envio do Bambu Studio. Se o usuário quiser,
 `python scripts/status.py --conferir <fatiado>` compara os slots com o que a A1
-informa. Use só com pedido dele: é leitura, mas fala com a impressora.
+informa (cor por ΔE2000). Use só com pedido dele: é leitura, mas fala com a impressora.
+
+**Mapear no AMS antes de fatiar** (também só com pedido dele):
+`python scripts/status.py --salvar` grava a foto das bandejas em `ams.json`, e
+`fatiar.py ... --ams` põe cada slot no filamento da bandeja de cor e material mais
+parecidos. O relatório traz `ams.bandeja` (slot → bandeja), `ams.delta_e` e
+`ams.faltando`: carretel que não está no AMS, com a bandeja onde colocar (e o nome,
+se o usuário tiver `~/.generate-bambu/cores.json`). Diga isso antes do passo 6.
 
 ---
 

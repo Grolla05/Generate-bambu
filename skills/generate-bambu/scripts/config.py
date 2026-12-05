@@ -34,7 +34,9 @@ except ImportError:
 
 COFRE_SERVICO, COFRE_USUARIO = "generate-bambu", "access_code"
 
-# Só a A1 imprimiu de verdade. As outras foram conferidas até o fatiamento.
+# Só a A1 imprimiu de verdade (`impressao_testada`). A1 mini e P1S foram conferidas até
+# o fatiamento; P1P, X1C e P2S só têm os nomes de perfil conferidos no repositório do
+# Bambu Studio. "A1 sem AMS" é a A1 com o carretel externo: um slot só.
 MAQUINA_TESTADA = "A1"
 MAQUINAS = {
     "A1": {
@@ -42,18 +44,98 @@ MAQUINAS = {
         "impressora": "Bambu Lab A1 0.4 nozzle",
         "processo": "0.12mm Fine @BBL A1",
         "filamento_padrao": "Bambu PLA Basic @BBL A1",
+        "impressao_testada": True,
+        "filamentos": {
+            "PLA": "Bambu PLA Basic @BBL A1",
+            "PLA Matte": "Bambu PLA Matte @BBL A1",
+            "PLA Silk": "Bambu PLA Silk+ @BBL A1",
+            "PETG": "Bambu PETG HF @BBL A1",
+            "TPU": "Bambu TPU 95A HF @BBL A1",
+        },
+    },
+    "A1 sem AMS": {
+        "mesa_mm": 256, "limite_mm": 250, "slots": 1,
+        "impressora": "Bambu Lab A1 0.4 nozzle",
+        "processo": "0.12mm Fine @BBL A1",
+        "filamento_padrao": "Bambu PLA Basic @BBL A1",
+        "impressao_testada": False,
+        "filamentos": {
+            "PLA": "Bambu PLA Basic @BBL A1",
+            "PLA Matte": "Bambu PLA Matte @BBL A1",
+            "PLA Silk": "Bambu PLA Silk+ @BBL A1",
+            "PETG": "Bambu PETG HF @BBL A1",
+            "TPU": "Bambu TPU 95A HF @BBL A1",
+        },
     },
     "A1 mini": {
         "mesa_mm": 180, "limite_mm": 175, "slots": 4,
         "impressora": "Bambu Lab A1 mini 0.4 nozzle",
         "processo": "0.12mm Fine @BBL A1M",
         "filamento_padrao": "Bambu PLA Basic @BBL A1M",
+        "impressao_testada": False,
+        "filamentos": {
+            "PLA": "Bambu PLA Basic @BBL A1M",
+            "PLA Matte": "Bambu PLA Matte @BBL A1M",
+            "PLA Silk": "Bambu PLA Silk+ @BBL A1M",
+            "PETG": "Bambu PETG HF @BBL A1M",
+            "TPU": "Bambu TPU 95A HF @BBL A1M",
+        },
     },
     "P1S": {
         "mesa_mm": 256, "limite_mm": 250, "slots": 4,
         "impressora": "Bambu Lab P1S 0.4 nozzle",
         "processo": "0.12mm Fine @BBL P1P",
         "filamento_padrao": "Bambu PLA Basic @BBL P1S 0.4 nozzle",
+        "impressao_testada": False,
+        "filamentos": {
+            "PLA": "Bambu PLA Basic @BBL P1S 0.4 nozzle",
+            "PLA Matte": "Bambu PLA Matte @BBL P1S 0.4 nozzle",
+            "PLA Silk": "Bambu PLA Silk+ @BBL P1S 0.4 nozzle",
+            "PETG": "Bambu PETG HF @BBL P1S 0.4 nozzle",
+            "TPU": "Bambu TPU 95A HF @BBL P1S",
+        },
+    },
+    "P1P": {
+        "mesa_mm": 256, "limite_mm": 250, "slots": 4,
+        "impressora": "Bambu Lab P1P 0.4 nozzle",
+        "processo": "0.12mm Fine @BBL P1P",
+        "filamento_padrao": "Bambu PLA Basic @BBL P1P",
+        "impressao_testada": False,
+        "filamentos": {
+            "PLA": "Bambu PLA Basic @BBL P1P",
+            "PLA Matte": "Bambu PLA Matte @BBL P1P",
+            "PLA Silk": "Bambu PLA Silk+ @BBL P1P",
+            "PETG": "Bambu PETG HF @BBL P1P 0.4 nozzle",
+            "TPU": "Bambu TPU 95A HF @BBL P1P",
+        },
+    },
+    "X1C": {
+        "mesa_mm": 256, "limite_mm": 250, "slots": 4,
+        "impressora": "Bambu Lab X1 Carbon 0.4 nozzle",
+        "processo": "0.12mm Fine @BBL X1C",
+        "filamento_padrao": "Bambu PLA Basic @BBL X1C",
+        "impressao_testada": False,
+        "filamentos": {
+            "PLA": "Bambu PLA Basic @BBL X1C",
+            "PLA Matte": "Bambu PLA Matte @BBL X1C",
+            "PLA Silk": "Bambu PLA Silk+ @BBL X1C",
+            "PETG": "Bambu PETG HF @BBL X1C",
+            "TPU": "Bambu TPU 95A HF @BBL X1C",
+        },
+    },
+    "P2S": {
+        "mesa_mm": 256, "limite_mm": 250, "slots": 4,
+        "impressora": "Bambu Lab P2S 0.4 nozzle",
+        "processo": "0.12mm High Quality @BBL P2S",
+        "filamento_padrao": "Bambu PLA Basic @BBL P2S",
+        "impressao_testada": False,
+        "filamentos": {
+            "PLA": "Bambu PLA Basic @BBL P2S",
+            "PLA Matte": "Bambu PLA Matte @BBL P2S",
+            "PLA Silk": "Bambu PLA Silk+ @BBL P2S",
+            "PETG": "Bambu PETG HF @BBL P2S 0.4 nozzle",
+            "TPU": "Bambu TPU 95A HF @BBL P2S",
+        },
     },
 }
 _CAMPOS_MAQUINA = ("mesa_mm", "limite_mm", "slots")
@@ -72,6 +154,9 @@ PADRAO = {
         "mesa": "Textured PEI Plate",
     },
     "impressora": {"host": None, "serial": None},
+    # Fatiador: bambu (padrão), orca, prusa ou cura. Ver scripts/slicers/__init__.py.
+    "slicer": {"nome": "bambu", "exe": None, "perfis": [], "definicao": None,
+               "ajustes": {}, "camada_mm": 0.12},
     "modelador": {"preferido": None, "blender_exe": None},
     "registro": {"prefixo_id": "A", "nota": None, "secao": None},
 }
@@ -131,6 +216,9 @@ def _gravar(caminho, dados):
         os.replace(temporario, caminho)
     finally:
         temporario.unlink(missing_ok=True)
+
+
+gravar_json = _gravar
 
 
 def carregar(caminho=None):
