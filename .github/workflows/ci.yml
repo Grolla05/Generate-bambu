@@ -65,8 +65,10 @@ jobs:
       - name: Pytest
         run: pytest
 
-  instalador:
-    name: Instalador (Windows)
+  # O código é muito Windows (winreg, flags de processo, %LOCALAPPDATA%, PowerShell,
+  # console cp1252): a suíte inteira roda aqui também, não só o instalador.
+  test-windows:
+    name: Testes (Windows, Python 3.12)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -80,6 +82,9 @@ jobs:
       - name: Instalar dependências de desenvolvimento
         run: python -m pip install -r requirements-dev.txt
 
-      # O shell padrão aqui é pwsh; os testes chamam powershell.exe (5.1), que é o alvo.
+      - name: Compilar todos os arquivos Python
+        run: python -m compileall -q skills tests
+
+      # O shell padrão aqui é pwsh; test_instalar.py chama powershell.exe (5.1), que é o alvo.
       - name: Pytest
-        run: pytest tests/test_instalar.py
+        run: pytest
