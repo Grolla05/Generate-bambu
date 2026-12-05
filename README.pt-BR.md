@@ -66,7 +66,7 @@ flowchart LR
 | **1** | 🧩 **Modelar, validar e mostrar** | O agente cria um design **paramétrico** no Fusion, via script. Cada cor é um corpo separado (`slotN_descricao`). Roda uma validação automática e deixa a peça aberta no Fusion para você girar e inspecionar. |
 | **2** | 👤 **Esperar o OK** | Parada obrigatória. Se pedir ajuste, o agente muda os parâmetros no **mesmo documento**, valida de novo e salva uma nova versão. |
 | **3** | 📦 **Exportar o `.3mf`** | Só depois do OK. Um único `.3mf` com **um objeto por slot do AMS**, camada de 0,12 mm. Sem STL, sem ZIP, sem pasta de arquivos soltos. |
-| **4** | 🔪 **Fatiar por script** | `scripts/fatiar.py` usa o CLI do Bambu Studio, sem clique e sem diálogo, e confere camada, filamentos e **dimensões**. `--copias N` monta um lote na mesma placa. Funciona em qualquer agente com terminal. |
+| **4** | 🔪 **Fatiar por script** | `scripts/fatiar.py` usa o CLI do Bambu Studio, sem clique e sem diálogo, e confere camada, filamentos e **dimensões**. `--materiais slot2=PETG` escolhe o filamento de cada slot. `--copias N` monta um lote na mesma placa. Funciona em qualquer agente com terminal. |
 | **5** | 🔍 **Abrir e conferir** | O fatiado abre no Bambu Studio já colorido, para você conferir. |
 | **6** | ⏱️ **Pronto para imprimir** | Mostra o **tempo estimado** e os **gramas por filamento**. **A skill nunca imprime:** quem clica em *Print plate* é você. |
 
@@ -81,7 +81,7 @@ flowchart LR
 
 ### 🧱 Peças-base
 
-Para os pedidos mais comuns o agente não começa do zero: [`modelos/`](skills/generate-bambu/modelos/) tem cinco scripts já rodados e validados no Fusion (chaveiro, porta-copo, placa com texto, vaso, caixa com tampa). Ele muda só o bloco de parâmetros do topo e roda o arquivo.
+Para os pedidos mais comuns o agente não começa do zero: [`modelos/`](skills/generate-bambu/modelos/) tem cinco scripts já rodados e validados no Fusion (chaveiro, porta-copo, placa com texto, vaso, caixa com tampa) e seis novos ainda por rodar lá (engrenagem, suporte de celular, tag de mala, organizador de gaveta, porta-cartão, plaquinha de mesa). Ele muda só o bloco de parâmetros do topo e roda o arquivo.
 
 ---
 
@@ -320,10 +320,12 @@ Generate-bambu/
 │           ├── validar.py          # imprimibilidade: parede fina, corpo flutuando, balanço
 │           ├── fatiar.py           # fatia pelo CLI do Bambu Studio
 │           ├── boas_praticas.py    # perfil e ajustes do slicer pela intenção e pela geometria
+│           ├── slicers/            # OrcaSlicer (mesmo fluxo), PrusaSlicer e Cura (G-code)
 │           ├── projeto_bambu.py    # monta o projeto nativo
 │           ├── perfis.py           # resolve os perfis instalados
 │           ├── bambu_3mf.py        # lê tempo e gramas do fatiado
 │           ├── registro.py         # registro local de cada peça fatiada
+│           ├── cores.py            # distância de cor ΔE2000 e mapa dos slots no AMS
 │           └── status.py           # estado da impressora, só leitura
 ├── .github/
 │   └── workflows/

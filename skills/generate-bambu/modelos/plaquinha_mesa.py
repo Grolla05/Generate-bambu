@@ -1,0 +1,128 @@
+"""Plaquinha de mesa (casamento, evento): placa com nome e dois pés de encaixe.
+
+slot1 = placa e pés, slot2 = nome (uma letra por corpo, todas slot2_). Tudo sai deitado
+na mesma placa de impressão: a placa com o nome em relevo e, embaixo dela, dois pés com
+um rasgo da espessura da placa mais a folga. Depois é só encaixar. Mude só o bloco de
+parâmetros e rode o arquivo inteiro com fusion_mcp_execute (featureType "script"), com
+HELPERS apontando para a pasta helpers/ da skill.
+"""
+import importlib
+import json
+import os
+import sys
+
+import adsk.core
+import adsk.fusion
+
+# --- parâmetros (mm) --------------------------------------------------------
+TEXTO = 'Mesa 7'
+LARGURA = 100.0
+ALTURA = 45.0
+MARGEM = 5.0
+BASE_CAMADAS = 25      # 25 x 0,12 = 3,00 mm (espessura da placa)
+RELEVO_CAMADAS = 7     # 7 x 0,12 = 0,84 mm
+PE = (30.0, 16.0)      # comprimento x largura de cada pé
+PE_CAMADAS = 100       # 100 x 0,12 = 12,00 mm
+RASGO_CAMADAS = 67     # 67 x 0,12 = 8,04 mm de profundidade do rasgo
+FOLGA = 0.2            # por lado, encaixe justo (fdm-a1.md)
+VAO = 8.0              # distância entre a placa e os pés na mesa
+FONTE = 'Arial Black'
+TEXTO_MIN_MM = 8.0
+COR_PLACA = '#ffffff'
+COR_TEXTO = '#b8860b'
+# ----------------------------------------------------------------------------
+
+HELPERS = r'<pasta da skill>/helpers'   # o agente troca pela pasta real da skill
+CAMADA = 0.12
+NB = adsk.fusion.FeatureOperations.NewBodyFeatureOperation
+JOIN = adsk.fusion.FeatureOperations.JoinFeatureOperation
+CUT = adsk.fusion.FeatureOperations.CutFeatureOperation
+
+
+def carregar_kit():
+    """Importa helpers/fusion_kit.py da skill, sempre recarregado.
+
+    Rodando o arquivo de dentro da skill, acha a pasta sozinho; colado no
+    fusion_mcp_execute, precisa de HELPERS com a pasta helpers/ real.
+    """
+    pasta = HELPERS
+    if pasta.startswith('<'):
+        try:
+            pasta = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, 'helpers')
+        except NameError:
+            pasta = ''
+    pasta = os.path.normpath(pasta) if pasta else ''
+    if not pasta or not os.path.isfile(os.path.join(pasta, 'fusion_kit.py')):
+        raise RuntimeError(f'fusion_kit.py não encontrado em {pasta!r}: '
+                           'ponha em HELPERS a pasta helpers/ da skill')
+    if pasta not in sys.path:
+        sys.path.insert(0, pasta)
+    import fusion_kit
+    return importlib.reload(fusion_kit)
+
+
+def run(context):
+    espessura = BASE_CAMADAS * CAMADA
+    rasgo = espessura + 2 * FOLGA
+    if RASGO_CAMADAS >= PE_CAMADAS:
+        raise RuntimeError('o rasgo atravessa o pé: diminua RASGO_CAMADAS')
+    if rasgo >= PE[1] - 2 * 0.8:
+        raise RuntimeError('o rasgo deixa parede de menos de 0,8 mm no pé')
+
+    kit = carregar_kit()
+    cm = kit.cm
+    app, des, root = kit.documento_novo()
+    VI = adsk.core.ValueInput
+    P = adsk.core.Point3D.create
+    ext = root.features.extrudeFeatures
+    up = des.userParameters
+    up.add('camada', VI.createByString(f'{CAMADA} mm'), 'mm', 'altura de camada')
+    up.add('base', VI.createByString(f'{BASE_CAMADAS} * camada'), 'mm', 'placa')
+    up.add('relevo', VI.createByString(f'{RELEVO_CAMADAS} * camada'), 'mm', 'texto')
+    up.add('pe', VI.createByString(f'{PE_CAMADAS} * camada'), 'mm', 'pé')
+    up.add('rasgo', VI.createByString(f'{RASGO_CAMADAS} * camada'), 'mm', 'rasgo do pé')
+    up.add('folga', VI.createByString(f'{FOLGA} mm'), 'mm', 'encaixe')
+
+    sk = root.sketches.add(root.xYConstructionPlane)
+    sk.sketchCurves.sketchLines.addCenterPointRectangle(
+        P(0, 0, 0), P(cm(LARGURA / 2), cm(ALTURA / 2), 0))
+    placa = ext.addSimple(sk.profiles.item(0), VI.createByString('base'), NB).bodies.item(0)
+    placa.name = 'slot1_placa'
+    kit.colorir(placa, COR_PLACA)
+
+    sk2 = root.sketches.add(kit.plano_em(root, 'base'))
+    txt, alt = kit.texto_que_cabe(sk2, TEXTO, -LARGURA / 2 + MARGEM, LARGURA / 2 - MARGEM,
+                                  ALTURA - 2 * MARGEM, FONTE)
+    if alt < TEXTO_MIN_MM:
+        raise RuntimeError(f'texto a {alt:.1f} mm fica abaixo de {TEXTO_MIN_MM} mm: '
+                           'encurte o texto ou aumente LARGURA')
+    letras = ext.addSimple(txt, VI.createByString('relevo'), NB)
+    for i in range(letras.bodies.count):
+        b = letras.bodies.item(i)
+        b.name = f'slot2_texto_{i + 1}'
+        kit.colorir(b, COR_TEXTO)
+
+    # pés embaixo da placa, com o rasgo cortado de cima para baixo
+    y_pe = -ALTURA / 2 - VAO - PE[1] / 2
+    topo_pe = kit.plano_em(root, 'pe')
+    for i, x in enumerate((-LARGURA / 4, LARGURA / 4)):
+        skp = root.sketches.add(root.xYConstructionPlane)
+        skp.sketchCurves.sketchLines.addCenterPointRectangle(
+            P(cm(x), cm(y_pe), 0), P(cm(x + PE[0] / 2), cm(y_pe + PE[1] / 2), 0))
+        pe = ext.addSimple(skp.profiles.item(0), VI.createByString('pe'), NB).bodies.item(0)
+        pe.name = f'slot1_pe_{i + 1}'
+        skr = root.sketches.add(topo_pe)
+        skr.sketchCurves.sketchLines.addCenterPointRectangle(
+            P(cm(x), cm(y_pe), 0), P(cm(x + PE[0] / 2 + 1), cm(y_pe + rasgo / 2), 0))
+        ri = ext.createInput(skr.profiles.item(0), CUT)
+        ri.setDistanceExtent(False, VI.createByString('-rasgo'))
+        ri.participantBodies = [pe]
+        ext.add(ri)
+        kit.colorir(pe, COR_PLACA)
+
+    app.activeViewport.fit()
+    print(json.dumps(dict(peca='plaquinha_mesa', texto_mm=round(alt, 2),
+                          rasgo_mm=round(rasgo, 2),
+                          total_mm=[LARGURA, round(ALTURA + VAO + PE[1], 2),
+                                    round(PE_CAMADAS * CAMADA, 2)],
+                          slots={1: COR_PLACA, 2: COR_TEXTO}), ensure_ascii=False))

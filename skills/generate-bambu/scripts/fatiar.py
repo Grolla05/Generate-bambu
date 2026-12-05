@@ -1,11 +1,16 @@
 """Fatia um .3mf da skill pelo CLI do Bambu Studio, sem interface e sem clique.
 
-    python fatiar.py <peca>.3mf [--copias N [--maximo]] [--intencao rapido] [--sem-ajustes]
+    python fatiar.py <peca>.3mf [--copias N [--maximo]] [--ams]
+                     [--materiais slot1=PLA,slot2=PETG] [--intencao rapido] [--sem-ajustes]
                      [--abrir] [--modelador fusion] [--documento "Nome"]
 
 Grava em <pasta da peça>/_fatiados/<peca>/<peca>.gcode.3mf e devolve JSON com tempo,
 gramas, camadas e dimensões, da placa e por unidade quando há cópias. Anota a peça no
-registro local. --abrir mostra o resultado no Bambu Studio.
+registro local. --abrir mostra o resultado no Bambu Studio. --ams põe cada slot no
+filamento da bandeja de cor mais parecida, pela foto que `status.py --salvar` gravou
+(este script continua sem falar com a impressora). --materiais escolhe o filamento de
+cada slot (PLA, PLA Matte, PLA Silk, PETG, TPU ou o nome completo de um perfil); slot sem
+material usa o filamento padrão.
 
 Boas práticas: --intencao (padrao, detalhe, rapido, resistente) escolhe perfil e ajustes,
 e a geometria da peça liga brim, aceleração menor ou suporte quando precisa (ver
@@ -14,7 +19,10 @@ boas_praticas.py). --sem-ajustes fatia só com o perfil configurado, como antes.
 ESTE SCRIPT NÃO IMPRIME. Não fala com a impressora: quem manda imprimir é o usuário, no
 botão Print plate.
 
-Códigos de saída: 0 ok, 2 entrada inválida, 3 Bambu Studio recusou, 4 Bambu Studio ausente.
+Códigos de saída: 0 ok, 2 entrada inválida, 3 fatiador recusou, 4 fatiador ausente.
+
+Outros fatiadores (`slicer.nome` na configuração): orca usa este mesmo fluxo com o exe do
+OrcaSlicer; prusa e cura saem em G-code pelo scripts/slicers/gcode.py.
 
 Validado no Bambu Studio 02.08.03.66. O CLI grava `result.json` (`return_code`,
 `error_string`) no diretório de saída.
@@ -34,10 +42,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "helpers"))
 import bambu_3mf  # noqa: E402
 import boas_praticas  # noqa: E402
 import config as cfg  # noqa: E402
+import cores as paleta  # noqa: E402
 import diagnostico  # noqa: E402
 import perfis  # noqa: E402
 import projeto_bambu  # noqa: E402
 import registro  # noqa: E402
+import slicers  # noqa: E402
+from slicers import gcode  # noqa: E402
 from agrupar_3mf import imprimibilidade, ler_slots_fusion  # noqa: E402
 
 ARQUIVO_FATIADO = "fatiado.3mf"
@@ -162,6 +173,74 @@ def _mover_fatiado(arquivo, destino, nome, avisos):
         return alternativo
 
 
+def ler_materiais(texto):
+    """"slot1=PLA,slot2=PETG" → {"slot1": "PLA", "slot2": "PETG"}."""
+    materiais = {}
+    for item in filter(None, (p.strip() for p in (texto or "").split(","))):
+        slot, sinal, material = item.partition("=")
+        slot, material = slot.strip().lower(), material.strip()
+        if not sinal or not material or not slot.startswith("slot") or not slot[4:].isdigit():
+            raise ValueError(f"--materiais: {item!r} não é slotN=MATERIAL")
+        materiais[slot] = material
+    return materiais
+
+
+def perfis_dos_slots(slots, materiais, config):
+    """Perfil de filamento de cada slot e o material que o usuário pediu."""
+    sobrando = set(materiais) - {s["slot"] for s in slots}
+    if sobrando:
+        raise ValueError(f"--materiais cita slot que a peça não tem: {', '.join(sorted(sobrando))}")
+    padrao = config["bambu_studio"]["filamento_padrao"]
+    return [cfg.perfil_do_material(materiais[s["slot"]], config) if s["slot"] in materiais
+            else padrao for s in slots]
+
+
+MATERIAIS = ("PETG", "PLA", "ABS", "ASA", "TPU", "PC", "PA")
+
+
+def _material_do_perfil(nome):
+    """PLA, PETG... a partir do nome do perfil de filamento (Bambu PLA Basic @BBL A1)."""
+    palavras = nome.upper().replace("-", " ").split()
+    return next((m for m in MATERIAIS if m in palavras), None)
+
+
+def mapa_do_ams(slots, cores_slots, material, arquivo_ams, avisos, catalogo=()):
+    """(extrusores, cores do projeto, resumo) com cada slot na bandeja mais parecida."""
+    try:
+        bandejas, idade = paleta.ler_ams(arquivo_ams)
+    except FileNotFoundError as erro:
+        raise ValueError(
+            f"Sem foto do AMS em {arquivo_ams}: rode status.py --salvar antes do --ams."
+        ) from erro
+    if not bandejas:
+        raise ValueError("A foto do AMS não tem bandejas (impressora sem AMS): fatie sem --ams.")
+    if idade > paleta.AMS_VELHO_S:
+        avisos.append(f"Foto do AMS de {idade / 60:.0f} min atrás: rode status.py --salvar "
+                      "se trocou carretel.")
+    pedido = [{"slot": s["slot"], "cor": c, "material": material}
+              for s, c in zip(slots, cores_slots, strict=True)]
+    resultado = paleta.mapear(pedido, bandejas)
+    extrusores = [resultado["mapa"][s["slot"]] for s in slots]
+    # Filamento i do projeto com a cor do carretel da bandeja i: o diálogo de impressão
+    # do Bambu Studio casa por cor e acerta sozinho. Onde falta carretel, a cor da peça.
+    por_bandeja = {b["slot"]: b for b in bandejas}
+    trocar = {f["colocar_na_bandeja"]: f["cor"] for f in resultado["faltando"]}
+    cores_projeto = []
+    for indice in range(1, max(extrusores) + 1):
+        bandeja = por_bandeja.get(indice) or {}
+        cor = None if bandeja.get("vazia") else bandeja.get("cor")
+        if indice in trocar or (cor is None and indice in extrusores):
+            cor = trocar.get(indice) or cores_slots[extrusores.index(indice)]
+        cores_projeto.append(cor or "#FFFFFF")
+    for falta in resultado["faltando"]:
+        nome = paleta.nome_no_catalogo(falta["cor"], material, catalogo) if catalogo else None
+        falta["nome"] = nome
+        avisos.append(
+            f"{falta['slot']}: coloque {material or 'filamento'} {nome or falta['cor']} na "
+            f"bandeja {falta['colocar_na_bandeja']}")
+    return extrusores, cores_projeto, resultado
+
+
 def _por_unidade(valor, copias):
     return round(valor / copias, 2) if valor is not None else None
 
@@ -187,12 +266,14 @@ def escolher_processo(perfis_bbl, secao, intencao, slots, avisos):
     raise perfis.ErroPerfil(f"nenhum perfil de processo encontrado: {candidatos}")
 
 
-def processar(entrada, config, bambu, *, copias=1, maximo=False, intencao="padrao",
-              ajustar=True, executar=subprocess.run):
+def processar(entrada, config, bambu, *, copias=1, maximo=False, ams=False, materiais=None,
+              intencao="padrao", ajustar=True, executar=subprocess.run):
     """Do .3mf da skill ao fatiado conferido. Devolve o relatório.
 
     `copias` > 1 monta um lote em grade na mesma placa. Se não couberem todas, `ErroLote`;
-    com `maximo`, fatia as que cabem e avisa. `intencao` e a geometria escolhem perfil e
+    com `maximo`, fatia as que cabem e avisa. `ams` usa a foto do AMS (`ams.json`) para
+    pôr cada slot no filamento da bandeja certa. `materiais` ({"slot2": "PETG"}) troca o
+    perfil de filamento de cada slot citado. `intencao` e a geometria escolhem perfil e
     ajustes de boas práticas; `ajustar=False` usa só o perfil configurado.
     """
     if intencao not in boas_praticas.INTENCOES:
@@ -226,13 +307,32 @@ def processar(entrada, config, bambu, *, copias=1, maximo=False, intencao="padra
     if ajustar:
         secao = escolher_processo(perfis_bbl, secao, intencao, slots, avisos)
         chaves, motivos = boas_praticas.ajustes(imprimibilidade(slots), intencao)
+    perfis_slots = None
+    if materiais:
+        perfis_slots = perfis_dos_slots(slots, materiais, config)
+        avisos += perfis.combinacoes(perfis_bbl, perfis_slots, secao["mesa"])
+    extrusores, cores_projeto, mapa = list(range(1, len(slots) + 1)), cores, None
+    if ams:
+        arquivo_config = cfg.caminho_config()
+        material = _material_do_perfil(perfis_slots[0] if perfis_slots
+                                       else secao["filamento_padrao"])
+        extrusores, cores_projeto, mapa = mapa_do_ams(
+            slots, cores, material,
+            paleta.caminho_ams(arquivo_config), avisos, paleta.ler_catalogo(arquivo_config),
+        )
+    # Perfil de cada filamento do projeto (com --ams, o índice é a bandeja, não o slot).
+    perfis_projeto = None
+    if perfis_slots:
+        perfis_projeto = [secao["filamento_padrao"]] * len(cores_projeto)
+        for perfil_slot, extrusor in zip(perfis_slots, extrusores, strict=True):
+            perfis_projeto[extrusor - 1] = perfil_slot
 
     destino = entrada.parent / PASTA_FATIADOS / entrada.stem
     destino.mkdir(parents=True, exist_ok=True)
     ultimo_erro = None
     with tempfile.TemporaryDirectory(dir=destino) as temporario:
         pasta = Path(temporario)
-        base = perfis.config_base(perfis_bbl, secao, cores, versao)
+        base = perfis.config_base(perfis_bbl, secao, cores_projeto, versao, perfis_projeto)
         aplicadas, ignoradas = boas_praticas.aplicar(base, chaves)
         if ignoradas:
             avisos.append("Ajustes sem chave no perfil desta instalação, não aplicados: "
@@ -249,7 +349,7 @@ def processar(entrada, config, bambu, *, copias=1, maximo=False, intencao="padra
             configuracao = perfis.com_torre(base, y_torre)
             projeto = pasta / "projeto.3mf"
             projeto_bambu.gravar_projeto(
-                slots, projeto, configuracao, entrada.stem, versao, posicoes
+                slots, projeto, configuracao, entrada.stem, versao, posicoes, extrusores
             )
             try:
                 arquivo, resultado = fatiar(bambu["exe"], projeto, pasta, executar=executar)
@@ -262,12 +362,16 @@ def processar(entrada, config, bambu, *, copias=1, maximo=False, intencao="padra
             medidas = _dimensoes(resultado)
             conferir(resumo, medidas, esperado, float(configuracao["layer_height"]), slots)
             final = _mover_fatiado(arquivo, destino, entrada.stem, avisos)
+            por_filamento = {f.slot: f for f in resumo.filamentos}
+            usados = [por_filamento.get(e) for e in extrusores]
+            if None in usados:  # slice_info sem id: cai na ordem, como antes do --ams
+                usados = list(resumo.filamentos)
             n = len(posicoes)
             if n < copias:
                 avisos.append(f"Cabem {n} de {copias} cópias: fatiei {n}.")
             filamentos = [
                 {"slot": s["slot"], "cor": f.cor_hex, "g": f.usado_g}
-                for s, f in zip(slots, resumo.filamentos, strict=True)
+                for s, f in zip(slots, usados, strict=True)
             ]
             relatorio = {
                 "arquivo": str(final),
@@ -289,6 +393,16 @@ def processar(entrada, config, bambu, *, copias=1, maximo=False, intencao="padra
                     "peso_g": _por_unidade(resumo.peso_g, n),
                     "filamentos": [dict(f, g=_por_unidade(f["g"], n)) for f in filamentos],
                 }
+            if perfis_slots:
+                relatorio["perfis_filamento"] = {
+                    s["slot"]: nome for s, nome in zip(slots, perfis_slots, strict=True)
+                }
+            if mapa is not None:
+                relatorio["ams"] = {
+                    "bandeja": dict(zip((s["slot"] for s in slots), extrusores, strict=True)),
+                    "delta_e": mapa["delta_e"],
+                    "faltando": mapa["faltando"],
+                }
             return relatorio
     if ultimo_erro:
         raise ErroFatiamento(
@@ -305,6 +419,35 @@ def abrir_no_bambu(exe, arquivo):
     subprocess.Popen([str(exe), str(arquivo)], creationflags=_DESTACADO, close_fds=True)
 
 
+def _main_gcode(args, config, nome_slicer):
+    """PrusaSlicer e Cura: G-code conferido, anotado no registro. Não abre nada."""
+    achado = slicers.achar(nome_slicer, config)
+    if not achado["exe"]:
+        cfg.imprimir_json({"erro": achado.get("erro") or f"{nome_slicer} não encontrado: "
+                           "grave o caminho em slicer.exe"})
+        return 4
+    try:
+        relatorio = gcode.processar(args.entrada, config, nome_slicer, achado["exe"])
+    except gcode.ErroGcode as erro:
+        cfg.imprimir_json({"erro": str(erro)})
+        return 3
+    except (OSError, ValueError, KeyError) as erro:
+        cfg.imprimir_json({"erro": str(erro)})
+        return 2
+    try:
+        relatorio["registro"] = registro.anotar(
+            relatorio, Path(args.entrada).stem, args.entrada, config,
+            modelador=args.modelador, documento=args.documento, id_peca=args.id_peca,
+        )
+    except OSError as erro:
+        relatorio["avisos"].append(f"Registro local não gravado: {erro}")
+    if args.abrir:
+        relatorio["avisos"].append(f"--abrir só vale para Bambu Studio e Orca: abra o G-code "
+                                   f"no {nome_slicer} se quiser conferir.")
+    cfg.imprimir_json(relatorio)
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("entrada", help=".3mf gerado no passo 3")
@@ -316,6 +459,10 @@ def main(argv=None):
                         help="padrao (0,12 mm), detalhe, rapido (0,24 mm) ou resistente")
     parser.add_argument("--sem-ajustes", action="store_true",
                         help="não aplica as boas práticas: só o perfil configurado")
+    parser.add_argument("--materiais", metavar="slot1=PLA,slot2=PETG",
+                        help="filamento de cada slot; padrão: bambu_studio.filamento_padrao")
+    parser.add_argument("--ams", action="store_true",
+                        help="põe cada slot na bandeja de cor mais parecida (ams.json)")
     parser.add_argument("--abrir", action="store_true", help="mostra o fatiado no Bambu Studio")
     parser.add_argument("--modelador", help="fusion ou blender, para o registro")
     parser.add_argument("--documento", help="nome do documento no modelador, para o registro")
@@ -330,13 +477,25 @@ def main(argv=None):
     except ValueError as erro:
         cfg.imprimir_json({"erro": str(erro)})
         return 2
-    bambu = diagnostico.achar_bambu_studio(config)
+    try:
+        nome_slicer = slicers.nome(config)
+    except ValueError as erro:
+        cfg.imprimir_json({"erro": str(erro)})
+        return 2
+    if nome_slicer not in slicers.NATIVOS:
+        return _main_gcode(args, config, nome_slicer)
+    if nome_slicer == "orca":
+        bambu = {**slicers.achar("orca", config), "versao": None}
+    else:
+        bambu = diagnostico.achar_bambu_studio(config)
     if not bambu["exe"]:
-        cfg.imprimir_json({"erro": bambu.get("erro") or "Bambu Studio não encontrado."})
+        quem = "OrcaSlicer" if nome_slicer == "orca" else "Bambu Studio"
+        cfg.imprimir_json({"erro": bambu.get("erro") or f"{quem} não encontrado."})
         return 4
     try:
         relatorio = processar(args.entrada, config, bambu,
-                              copias=args.copias, maximo=args.maximo,
+                              copias=args.copias, maximo=args.maximo, ams=args.ams,
+                              materiais=ler_materiais(args.materiais),
                               intencao=args.intencao, ajustar=not args.sem_ajustes)
     except ErroLote as erro:
         cfg.imprimir_json({"erro": str(erro), "pedidas": erro.pedidas, "cabem": erro.cabem,
