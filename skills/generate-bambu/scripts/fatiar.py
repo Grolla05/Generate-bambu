@@ -134,8 +134,12 @@ def processar(entrada, config, bambu, *, executar=subprocess.run):
         )
 
     secao = config["bambu_studio"]
-    versao = bambu.get("versao") or perfis.VERSAO_TESTADA
-    if versao != perfis.VERSAO_TESTADA:
+    versao = bambu.get("versao")
+    if versao is None:
+        # O projeto precisa de alguma versão nos metadados: só aqui vale a testada.
+        avisos.append(f"Versão do Bambu Studio desconhecida: testado na {perfis.VERSAO_TESTADA}.")
+        versao = perfis.VERSAO_TESTADA
+    elif versao != perfis.VERSAO_TESTADA:
         avisos.append(f"Bambu Studio {versao}: testado na {perfis.VERSAO_TESTADA}.")
     perfis_bbl = perfis.pasta_perfis(bambu["exe"])
 

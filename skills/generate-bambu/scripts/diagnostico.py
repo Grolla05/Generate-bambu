@@ -19,6 +19,7 @@ import urllib.request
 from pathlib import Path
 
 import config as cfg
+import perfis
 
 TIMEOUT_S = 2.0
 _INICIALIZAR = {
@@ -82,6 +83,38 @@ def testar_mcp(url, timeout=TIMEOUT_S):
     return {"estado": "respondendo", "servidor": resultado["serverInfo"]}
 
 
+def versao_do_exe(exe):
+    """Versão gravada no próprio exe (FileVersion), como `02.09.01.70`; None se não der.
+
+    Fora do Windows, ou em arquivo sem recurso de versão, devolve None: quem chama avisa
+    que a versão é desconhecida em vez de supor a testada.
+    """
+    try:
+        import ctypes
+        from ctypes import wintypes
+        versao = ctypes.WinDLL("version")
+    except (ImportError, AttributeError, OSError):
+        return None
+    caminho = str(exe)
+    tamanho = versao.GetFileVersionInfoSizeW(caminho, None)
+    if not tamanho:
+        return None
+    dados = ctypes.create_string_buffer(tamanho)
+    if not versao.GetFileVersionInfoW(caminho, 0, tamanho, dados):
+        return None
+    info, comprimento = ctypes.c_void_p(), wintypes.UINT()
+    if not versao.VerQueryValueW(dados, "\\", ctypes.byref(info), ctypes.byref(comprimento)):
+        return None
+    if comprimento.value < 52 or not info.value:
+        return None
+    # VS_FIXEDFILEINFO: assinatura, versão da estrutura, FileVersionMS, FileVersionLS...
+    campos = (wintypes.DWORD * 4).from_address(info.value)
+    if campos[0] != 0xFEEF04BD:
+        return None
+    alta, baixa = campos[2], campos[3]
+    return f"{alta >> 16:02d}.{alta & 0xFFFF:02d}.{baixa >> 16:02d}.{baixa & 0xFFFF:02d}"
+
+
 def _bambu_no_registro():
     """(exe, versão) da instalação registrada no Windows; o exe vem do DisplayIcon."""
     try:
@@ -113,25 +146,33 @@ def _bambu_no_registro():
     return None, None
 
 
-def achar_bambu_studio(config, registro=_bambu_no_registro):
-    """Ordem: configuração → PATH → registro → pastas padrão. Devolve o que achou e de onde."""
+def achar_bambu_studio(config, registro=_bambu_no_registro, versao_de=None):
+    """Ordem: configuração → PATH → registro → pastas padrão. Devolve o que achou e de onde.
+
+    A versão vem do registro do Windows ou, sem ela, do próprio exe.
+    """
+    versao_de = versao_de or versao_do_exe
+
+    def achado(exe, origem, versao=None):
+        return {"exe": exe, "versao": versao or versao_de(exe), "origem": origem}
+
     configurado = config["bambu_studio"]["exe"]
     if configurado:
         if Path(configurado).is_file():
-            return {"exe": configurado, "versao": None, "origem": "config"}
+            return achado(configurado, "config")
         return {"exe": None, "versao": None, "origem": None,
                 "erro": f"bambu_studio.exe não existe: {configurado}"}
     no_path = shutil.which("bambu-studio")
     if no_path:
-        return {"exe": no_path, "versao": None, "origem": "path"}
+        return achado(no_path, "path")
     exe, versao = registro()
     if exe and Path(exe).is_file():
-        return {"exe": exe, "versao": versao, "origem": "registro"}
+        return achado(exe, "registro", versao)
     for base in filter(None, (os.environ.get("ProgramFiles"), os.environ.get("LOCALAPPDATA"))):
         for sub in ("", "Programs"):
             padrao = Path(base, sub, "Bambu Studio", "bambu-studio.exe")
             if padrao.is_file():
-                return {"exe": str(padrao), "versao": None, "origem": "padrao"}
+                return achado(str(padrao), "padrao")
     return {"exe": None, "versao": None, "origem": None}
 
 
@@ -139,6 +180,8 @@ def diagnosticar(config, testar=None, achar=achar_bambu_studio):
     fusion = (testar or testar_mcp)(config["fusion"]["url_mcp"])
     fusion["instrucao"] = INSTRUCOES[fusion["estado"]]
     bambu = achar(config)
+    bambu["versao_testada"] = bambu.get("versao") == perfis.VERSAO_TESTADA
+    bambu["testada_na"] = perfis.VERSAO_TESTADA
     pasta = config["pasta_saida"]
     modelo = config["maquina"]["modelo"]
     return {
