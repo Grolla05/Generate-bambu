@@ -201,6 +201,10 @@ houve; e os avisos que importam.
 
 **Pare aqui.** Pergunte diretamente se está aprovado ou o que mudar.
 
+Na mesma mensagem, pergunte **quantas cópias** vão na placa (padrão 1). Lembrancinha
+e chaveiro costumam sair em lote: não suponha a quantidade, ela vira `--copias` no
+passo 4.
+
 "Ficou bom", "pode ir", "aprovado" contam. Silêncio não conta. A validação ter
 passado também não conta — ela diz que a geometria é válida, não que a peça
 ficou boa. Quem aprova a forma é quem vai usar ou vender a peça.
@@ -251,6 +255,11 @@ Um arquivo. Nada de ZIP, nada de pasta com várias peças soltas, nada de STL.
 python scripts/fatiar.py "<pasta_saida>/<nome-da-peca>.3mf" --abrir --modelador fusion --documento "<nome no modelador>"
 ```
 
+Lote: acrescente `--copias N` com a quantidade do passo 2. O script monta uma grade na
+mesma placa (5 mm entre cópias, longe da torre de purga). Se não couberem todas, ele
+sai com código 2 e diz `cabem` e quantas `placas` seriam: pergunte ao usuário se
+fatia as que cabem (`--maximo`) ou se reduz a quantidade.
+
 Sem clique e sem diálogo. O script monta um projeto nativo do Bambu Studio com
 os perfis da configuração (0,12 mm, e primeira camada de 0,24 mm para as alturas
 seguirem múltiplos da camada), fatia, grava em
@@ -258,7 +267,8 @@ seguirem múltiplos da camada), fatia, grava em
 registro local. Ele não fala com a impressora.
 
 O JSON traz `tempo_s`, `peso_g`, `camadas`, `camada_mm`, `dimensoes_mm`,
-`filamentos` e `avisos`. Compare `dimensoes_mm` com o que o modelador mostrou. Se o
+`filamentos` e `avisos`; no lote, também `copias` e `por_unidade` (tempo, peso e
+gramas por cópia). Compare `dimensoes_mm` com o que o modelador mostrou. Se o
 script achar divergência de camada, de filamentos ou de dimensões, ele sai com
 erro, e o erro é real: corrija a causa.
 

@@ -123,6 +123,7 @@ def anotar(relatorio, peca, origem, config, *, modelador=None, documento=None, a
         "modelador": modelador,
         "documento": documento,
         "maquina": config["maquina"]["modelo"],
+        "copias": relatorio.get("copias", 1),
     }
     arquivo.parent.mkdir(parents=True, exist_ok=True)
     with arquivo.open("a", encoding="utf-8") as saida:

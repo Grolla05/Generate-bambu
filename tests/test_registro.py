@@ -288,7 +288,7 @@ def test_comando_listar(config, capsys):
 def _preparar_main(monkeypatch, tmp_path):
     monkeypatch.setattr(ft.diagnostico, "achar_bambu_studio",
                         lambda _: {"exe": "x.exe", "versao": None, "origem": "config"})
-    monkeypatch.setattr(ft, "processar", lambda *_: json.loads(json.dumps(RELATORIO)))
+    monkeypatch.setattr(ft, "processar", lambda *_, **__: json.loads(json.dumps(RELATORIO)))
     return str(tmp_path / "chaveiro.3mf")
 
 
@@ -314,7 +314,7 @@ def test_fatiar_aceita_id_forcado(tmp_path, monkeypatch, capsys):
 
 def test_fatiar_recusa_id_invalido_antes_de_fatiar(tmp_path, monkeypatch, capsys):
     entrada = _preparar_main(monkeypatch, tmp_path)
-    monkeypatch.setattr(ft, "processar", lambda *_: pytest.fail("não devia fatiar"))
+    monkeypatch.setattr(ft, "processar", lambda *_, **__: pytest.fail("não devia fatiar"))
 
     assert ft.main([entrada, "--id", "Z1"]) == 2
     assert "id inválido" in json.loads(capsys.readouterr().out)["erro"]
