@@ -171,12 +171,13 @@ def processar(entrada, config, bambu, *, executar=subprocess.run):
     ultimo_erro = None
     with tempfile.TemporaryDirectory(dir=destino) as temporario:
         pasta = Path(temporario)
+        base = perfis.config_base(perfis_bbl, secao, cores, versao)
         for y_base in Y_TORRE:
             y_torre = round(y_base * mesa / MESA_DE_REFERENCIA_MM, 3)
             posicao = projeto_bambu.posicionar(largura, profundidade, len(slots), y_torre, mesa)
             if posicao is None:
                 continue
-            configuracao = perfis.config_projeto(perfis_bbl, secao, cores, versao, y_torre)
+            configuracao = perfis.com_torre(base, y_torre)
             projeto = pasta / "projeto.3mf"
             projeto_bambu.gravar_projeto(
                 slots, projeto, configuracao, entrada.stem, versao, posicao

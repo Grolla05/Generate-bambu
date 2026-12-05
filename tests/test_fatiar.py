@@ -346,6 +346,43 @@ def test_config_projeto_tem_um_valor_por_filamento(perfis_bbl, config):
     assert "inherits" not in c and "include" not in c and "type" not in c
 
 
+def test_perfis_sao_varridos_uma_vez_mesmo_com_tres_tentativas_de_torre(
+    entrada, config, bambu, monkeypatch
+):
+    perfis._indice.cache_clear()
+    varridas = []
+    original = Path.rglob
+
+    def contar(self, padrao):
+        varridas.append(self.name)
+        return original(self, padrao)
+
+    monkeypatch.setattr(Path, "rglob", contar)
+
+    with pytest.raises(ft.ErroFatiamento, match="torre de purga"):
+        ft.processar(entrada, config, bambu, executar=executor([-101, -101, -101]))
+
+    assert sorted(varridas) == ["filament", "machine", "process"]
+
+
+def test_perfil_com_bom_e_indexado(perfis_bbl):
+    perfis._indice.cache_clear()
+    arquivo = perfis_bbl / "process" / "bom.json"
+    arquivo.write_text(json.dumps({"name": "ComBOM", "layer_height": "0.16"}),
+                       encoding="utf-8-sig")
+
+    assert perfis.resolver(perfis_bbl, "process", "ComBOM")["layer_height"] == "0.16"
+
+
+def test_com_torre_nao_altera_a_base(perfis_bbl, config):
+    base = perfis.config_base(perfis_bbl, config["bambu_studio"], ["#111111"], "02.08.03.66")
+
+    um, dois = perfis.com_torre(base, 100), perfis.com_torre(base, 200)
+
+    assert "wipe_tower_y" not in base
+    assert (um["wipe_tower_y"], dois["wipe_tower_y"]) == (["100", "100"], ["200", "200"])
+
+
 def test_perfil_inexistente(perfis_bbl):
     with pytest.raises(perfis.ErroPerfil, match="não encontrado"):
         perfis.resolver(perfis_bbl, "process", "Nada")
