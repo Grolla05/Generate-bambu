@@ -12,7 +12,10 @@ filamento da bandeja de cor mais parecida, pela foto que `status.py --salvar` gr
 ESTE SCRIPT NÃO IMPRIME. Não fala com a impressora: quem manda imprimir é o usuário, no
 botão Print plate.
 
-Códigos de saída: 0 ok, 2 entrada inválida, 3 Bambu Studio recusou, 4 Bambu Studio ausente.
+Códigos de saída: 0 ok, 2 entrada inválida, 3 fatiador recusou, 4 fatiador ausente.
+
+Outros fatiadores (`slicer.nome` na configuração): orca usa este mesmo fluxo com o exe do
+OrcaSlicer; prusa e cura saem em G-code pelo scripts/slicers/gcode.py.
 
 Validado no Bambu Studio 02.08.03.66. O CLI grava `result.json` (`return_code`,
 `error_string`) no diretório de saída.
@@ -36,6 +39,8 @@ import diagnostico  # noqa: E402
 import perfis  # noqa: E402
 import projeto_bambu  # noqa: E402
 import registro  # noqa: E402
+import slicers  # noqa: E402
+from slicers import gcode  # noqa: E402
 from agrupar_3mf import ler_slots_fusion  # noqa: E402
 
 ARQUIVO_FATIADO = "fatiado.3mf"
@@ -332,6 +337,35 @@ def abrir_no_bambu(exe, arquivo):
     subprocess.Popen([str(exe), str(arquivo)], creationflags=_DESTACADO, close_fds=True)
 
 
+def _main_gcode(args, config, nome_slicer):
+    """PrusaSlicer e Cura: G-code conferido, anotado no registro. Não abre nada."""
+    achado = slicers.achar(nome_slicer, config)
+    if not achado["exe"]:
+        cfg.imprimir_json({"erro": achado.get("erro") or f"{nome_slicer} não encontrado: "
+                           "grave o caminho em slicer.exe"})
+        return 4
+    try:
+        relatorio = gcode.processar(args.entrada, config, nome_slicer, achado["exe"])
+    except gcode.ErroGcode as erro:
+        cfg.imprimir_json({"erro": str(erro)})
+        return 3
+    except (OSError, ValueError, KeyError) as erro:
+        cfg.imprimir_json({"erro": str(erro)})
+        return 2
+    try:
+        relatorio["registro"] = registro.anotar(
+            relatorio, Path(args.entrada).stem, args.entrada, config,
+            modelador=args.modelador, documento=args.documento, id_peca=args.id_peca,
+        )
+    except OSError as erro:
+        relatorio["avisos"].append(f"Registro local não gravado: {erro}")
+    if args.abrir:
+        relatorio["avisos"].append(f"--abrir só vale para Bambu Studio e Orca: abra o G-code "
+                                   f"no {nome_slicer} se quiser conferir.")
+    cfg.imprimir_json(relatorio)
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("entrada", help=".3mf gerado no passo 3")
@@ -355,9 +389,20 @@ def main(argv=None):
     except ValueError as erro:
         cfg.imprimir_json({"erro": str(erro)})
         return 2
-    bambu = diagnostico.achar_bambu_studio(config)
+    try:
+        nome_slicer = slicers.nome(config)
+    except ValueError as erro:
+        cfg.imprimir_json({"erro": str(erro)})
+        return 2
+    if nome_slicer not in slicers.NATIVOS:
+        return _main_gcode(args, config, nome_slicer)
+    if nome_slicer == "orca":
+        bambu = {**slicers.achar("orca", config), "versao": None}
+    else:
+        bambu = diagnostico.achar_bambu_studio(config)
     if not bambu["exe"]:
-        cfg.imprimir_json({"erro": bambu.get("erro") or "Bambu Studio não encontrado."})
+        quem = "OrcaSlicer" if nome_slicer == "orca" else "Bambu Studio"
+        cfg.imprimir_json({"erro": bambu.get("erro") or f"{quem} não encontrado."})
         return 4
     try:
         relatorio = processar(args.entrada, config, bambu,

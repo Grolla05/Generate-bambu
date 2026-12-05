@@ -318,6 +318,7 @@ Generate-bambu/
 │           ├── detectar_modeladores.py  # qual modelador usar
 │           ├── validar.py          # imprimibilidade: parede fina, corpo flutuando, balanço
 │           ├── fatiar.py           # fatia pelo CLI do Bambu Studio
+│           ├── slicers/            # OrcaSlicer (mesmo fluxo), PrusaSlicer e Cura (G-code)
 │           ├── projeto_bambu.py    # monta o projeto nativo
 │           ├── perfis.py           # resolve os perfis instalados
 │           ├── bambu_3mf.py        # lê tempo e gramas do fatiado

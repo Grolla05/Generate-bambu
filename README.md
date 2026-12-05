@@ -318,6 +318,7 @@ Generate-bambu/
 │           ├── detectar_modeladores.py  # which modeler to use
 │           ├── validar.py          # printability: thin walls, floating bodies, overhangs
 │           ├── fatiar.py           # slices through the Bambu Studio CLI
+│           ├── slicers/            # OrcaSlicer (same flow), PrusaSlicer and Cura (G-code)
 │           ├── projeto_bambu.py    # builds the native project
 │           ├── perfis.py           # resolves the installed profiles
 │           ├── bambu_3mf.py        # reads time and grams from the sliced file

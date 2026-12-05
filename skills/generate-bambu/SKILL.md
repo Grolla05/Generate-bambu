@@ -58,6 +58,7 @@ Arquivos desta skill (leia sob demanda):
 | `helpers/agrupar_3mf.py` | passo 3 sem terminal — o Fusion importa este arquivo |
 | `scripts/diagnostico.py` | passo 0 — o que está pronto nesta máquina |
 | `scripts/fatiar.py` | passo 4 — fatia sem clique e devolve tempo e gramas |
+| `scripts/slicers/__init__.py` | passo 4 com Orca, PrusaSlicer ou Cura (`slicer.nome`); G-code em `scripts/slicers/gcode.py` |
 | `scripts/status.py` | passo 6 e depois — só leitura, e só se o usuário pedir |
 | `scripts/registro.py` | depois do passo 6 — linha pronta para levar a uma nota |
 | `scripts/config.py` | pasta de saída, Bambu Studio, máquina, projeto do Fusion |
@@ -130,6 +131,14 @@ qual pasta usar e grave com `python scripts/config.py definir pasta_saida
 scripts/config.py maquina "A1 mini"` (ou `A1`, `P1S`). Se `impressao_testada` vier
 `false`, diga em uma linha que esse modelo foi conferido até o fatiamento, nunca
 impresso.
+
+**9. Qual fatiador?** O padrão é o Bambu Studio, e todo este fluxo foi feito para ele.
+Se o usuário usar outro, grave `slicer.nome` (`orca`, `prusa` ou `cura`) e, se o
+`diagnostico.py` não achar em `outros_slicers`, o caminho em `slicer.exe`. O Orca segue
+o mesmo projeto e os mesmos perfis BBL. Prusa e Cura saem em G-code: precisam de
+`slicer.perfis` (os `.ini` exportados do PrusaSlicer) ou `slicer.definicao` (o
+`.def.json` da impressora no Cura), e recusam peça multicor em impressora Bambu (não
+comandam o AMS).
 
 `referencias/limites.md` tem a triagem completa.
 
