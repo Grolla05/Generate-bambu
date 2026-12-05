@@ -1,13 +1,16 @@
 """Fatia um .3mf da skill pelo CLI do Bambu Studio, sem interface e sem clique.
 
-    python fatiar.py <peca>.3mf [--copias N [--maximo]] [--ams] [--abrir]
-                     [--modelador fusion] [--documento "Nome"]
+    python fatiar.py <peca>.3mf [--copias N [--maximo]] [--ams]
+                     [--materiais slot1=PLA,slot2=PETG] [--abrir] [--modelador fusion]
+                     [--documento "Nome"]
 
 Grava em <pasta da peça>/_fatiados/<peca>/<peca>.gcode.3mf e devolve JSON com tempo,
 gramas, camadas e dimensões, da placa e por unidade quando há cópias. Anota a peça no
 registro local. --abrir mostra o resultado no Bambu Studio. --ams põe cada slot no
 filamento da bandeja de cor mais parecida, pela foto que `status.py --salvar` gravou
-(este script continua sem falar com a impressora).
+(este script continua sem falar com a impressora). --materiais escolhe o filamento de
+cada slot (PLA, PLA Matte, PLA Silk, PETG, TPU ou o nome completo de um perfil); slot sem
+material usa o filamento padrão.
 
 ESTE SCRIPT NÃO IMPRIME. Não fala com a impressora: quem manda imprimir é o usuário, no
 botão Print plate.
@@ -198,6 +201,28 @@ def garantir_miniatura(fatiado, slots, avisos):
         return None
 
 
+def ler_materiais(texto):
+    """"slot1=PLA,slot2=PETG" → {"slot1": "PLA", "slot2": "PETG"}."""
+    materiais = {}
+    for item in filter(None, (p.strip() for p in (texto or "").split(","))):
+        slot, sinal, material = item.partition("=")
+        slot, material = slot.strip().lower(), material.strip()
+        if not sinal or not material or not slot.startswith("slot") or not slot[4:].isdigit():
+            raise ValueError(f"--materiais: {item!r} não é slotN=MATERIAL")
+        materiais[slot] = material
+    return materiais
+
+
+def perfis_dos_slots(slots, materiais, config):
+    """Perfil de filamento de cada slot e o material que o usuário pediu."""
+    sobrando = set(materiais) - {s["slot"] for s in slots}
+    if sobrando:
+        raise ValueError(f"--materiais cita slot que a peça não tem: {', '.join(sorted(sobrando))}")
+    padrao = config["bambu_studio"]["filamento_padrao"]
+    return [cfg.perfil_do_material(materiais[s["slot"]], config) if s["slot"] in materiais
+            else padrao for s in slots]
+
+
 MATERIAIS = ("PETG", "PLA", "ABS", "ASA", "TPU", "PC", "PA")
 
 
@@ -248,13 +273,14 @@ def _por_unidade(valor, copias):
     return round(valor / copias, 2) if valor is not None else None
 
 
-def processar(entrada, config, bambu, *, copias=1, maximo=False, ams=False,
+def processar(entrada, config, bambu, *, copias=1, maximo=False, ams=False, materiais=None,
               executar=subprocess.run):
     """Do .3mf da skill ao fatiado conferido. Devolve o relatório.
 
     `copias` > 1 monta um lote em grade na mesma placa. Se não couberem todas, `ErroLote`;
     com `maximo`, fatia as que cabem e avisa. `ams` usa a foto do AMS (`ams.json`) para
-    pôr cada slot no filamento da bandeja certa.
+    pôr cada slot no filamento da bandeja certa. `materiais` ({"slot2": "PETG"}) troca o
+    perfil de filamento de cada slot citado.
     """
     if copias < 1:
         raise ValueError(f"--copias precisa ser 1 ou mais (veio {copias}).")
@@ -281,20 +307,32 @@ def processar(entrada, config, bambu, *, copias=1, maximo=False, ams=False,
     elif versao != perfis.VERSAO_TESTADA:
         avisos.append(f"Bambu Studio {versao}: testado na {perfis.VERSAO_TESTADA}.")
     perfis_bbl = perfis.pasta_perfis(bambu["exe"])
+    perfis_slots = None
+    if materiais:
+        perfis_slots = perfis_dos_slots(slots, materiais, config)
+        avisos += perfis.combinacoes(perfis_bbl, perfis_slots, secao["mesa"])
     extrusores, cores_projeto, mapa = list(range(1, len(slots) + 1)), cores, None
     if ams:
         arquivo_config = cfg.caminho_config()
+        material = _material_do_perfil(perfis_slots[0] if perfis_slots
+                                       else secao["filamento_padrao"])
         extrusores, cores_projeto, mapa = mapa_do_ams(
-            slots, cores, _material_do_perfil(secao["filamento_padrao"]),
+            slots, cores, material,
             paleta.caminho_ams(arquivo_config), avisos, paleta.ler_catalogo(arquivo_config),
         )
+    # Perfil de cada filamento do projeto (com --ams, o índice é a bandeja, não o slot).
+    perfis_projeto = None
+    if perfis_slots:
+        perfis_projeto = [secao["filamento_padrao"]] * len(cores_projeto)
+        for perfil_slot, extrusor in zip(perfis_slots, extrusores, strict=True):
+            perfis_projeto[extrusor - 1] = perfil_slot
 
     destino = entrada.parent / PASTA_FATIADOS / entrada.stem
     destino.mkdir(parents=True, exist_ok=True)
     ultimo_erro = None
     with tempfile.TemporaryDirectory(dir=destino) as temporario:
         pasta = Path(temporario)
-        base = perfis.config_base(perfis_bbl, secao, cores_projeto, versao)
+        base = perfis.config_base(perfis_bbl, secao, cores_projeto, versao, perfis_projeto)
         for y_base in Y_TORRE:
             y_torre = round(y_base * mesa / MESA_DE_REFERENCIA_MM, 3)
             posicoes, cabem = projeto_bambu.grade(
@@ -349,6 +387,10 @@ def processar(entrada, config, bambu, *, copias=1, maximo=False, ams=False,
                     "tempo_s": _por_unidade(resumo.tempo_estimado_s, n),
                     "peso_g": _por_unidade(resumo.peso_g, n),
                     "filamentos": [dict(f, g=_por_unidade(f["g"], n)) for f in filamentos],
+                }
+            if perfis_slots:
+                relatorio["perfis_filamento"] = {
+                    s["slot"]: nome for s, nome in zip(slots, perfis_slots, strict=True)
                 }
             if mapa is not None:
                 relatorio["ams"] = {
@@ -408,6 +450,8 @@ def main(argv=None):
                         help="quantas cópias na mesma placa (lote), padrão 1")
     parser.add_argument("--maximo", action="store_true",
                         help="com --copias: se não couberem todas, fatia as que cabem")
+    parser.add_argument("--materiais", metavar="slot1=PLA,slot2=PETG",
+                        help="filamento de cada slot; padrão: bambu_studio.filamento_padrao")
     parser.add_argument("--ams", action="store_true",
                         help="põe cada slot na bandeja de cor mais parecida (ams.json)")
     parser.add_argument("--abrir", action="store_true", help="mostra o fatiado no Bambu Studio")
@@ -441,7 +485,8 @@ def main(argv=None):
         return 4
     try:
         relatorio = processar(args.entrada, config, bambu,
-                              copias=args.copias, maximo=args.maximo, ams=args.ams)
+                              copias=args.copias, maximo=args.maximo, ams=args.ams,
+                              materiais=ler_materiais(args.materiais))
     except ErroLote as erro:
         cfg.imprimir_json({"erro": str(erro), "pedidas": erro.pedidas, "cabem": erro.cabem,
                            "placas": erro.placas})
