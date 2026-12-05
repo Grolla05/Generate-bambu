@@ -77,7 +77,7 @@ flowchart LR
 - Peça inteira dentro de **250 × 250 × 250 mm** (Bambu Lab A1)
 - No máximo **4 slots** de cor (AMS Lite)
 - **Nenhuma interferência** entre corpos e nenhuma cor padrão do Fusion
-- Espessuras mínimas e balanços conferidos contra as regras de FDM da A1
+- Espessuras mínimas, corpos flutuando, balanços e base pequena conferidos pelo `validar.py` contra as regras de FDM da A1
 
 ### 🧱 Peças-base
 
@@ -315,6 +315,7 @@ Generate-bambu/
 │           ├── config.py           # configuração local e access code
 │           ├── diagnostico.py      # o que está pronto nesta máquina
 │           ├── detectar_modeladores.py  # qual modelador usar
+│           ├── validar.py          # imprimibilidade: parede fina, corpo flutuando, balanço
 │           ├── fatiar.py           # fatia pelo CLI do Bambu Studio
 │           ├── projeto_bambu.py    # monta o projeto nativo
 │           ├── perfis.py           # resolve os perfis instalados
