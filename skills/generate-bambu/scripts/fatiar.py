@@ -1,11 +1,15 @@
 """Fatia um .3mf da skill pelo CLI do Bambu Studio, sem interface e sem clique.
 
-    python fatiar.py <peca>.3mf [--copias N [--maximo]] [--abrir] [--modelador fusion]
-                     [--documento "Nome"]
+    python fatiar.py <peca>.3mf [--copias N [--maximo]] [--intencao rapido] [--sem-ajustes]
+                     [--abrir] [--modelador fusion] [--documento "Nome"]
 
 Grava em <pasta da peça>/_fatiados/<peca>/<peca>.gcode.3mf e devolve JSON com tempo,
 gramas, camadas e dimensões, da placa e por unidade quando há cópias. Anota a peça no
 registro local. --abrir mostra o resultado no Bambu Studio.
+
+Boas práticas: --intencao (padrao, detalhe, rapido, resistente) escolhe perfil e ajustes,
+e a geometria da peça liga brim, aceleração menor ou suporte quando precisa (ver
+boas_praticas.py). --sem-ajustes fatia só com o perfil configurado, como antes.
 
 ESTE SCRIPT NÃO IMPRIME. Não fala com a impressora: quem manda imprimir é o usuário, no
 botão Print plate.
@@ -28,12 +32,13 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "helpers"))
 
 import bambu_3mf  # noqa: E402
+import boas_praticas  # noqa: E402
 import config as cfg  # noqa: E402
 import diagnostico  # noqa: E402
 import perfis  # noqa: E402
 import projeto_bambu  # noqa: E402
 import registro  # noqa: E402
-from agrupar_3mf import ler_slots_fusion  # noqa: E402
+from agrupar_3mf import imprimibilidade, ler_slots_fusion  # noqa: E402
 
 ARQUIVO_FATIADO = "fatiado.3mf"
 PASTA_FATIADOS = "_fatiados"
@@ -161,12 +166,37 @@ def _por_unidade(valor, copias):
     return round(valor / copias, 2) if valor is not None else None
 
 
-def processar(entrada, config, bambu, *, copias=1, maximo=False, executar=subprocess.run):
+def escolher_processo(perfis_bbl, secao, intencao, slots, avisos):
+    """Seção bambu_studio com o perfil de processo da intenção (o primeiro que existir)."""
+    candidatos = boas_praticas.processos_candidatos(secao["processo"], intencao)
+    for nome in candidatos:
+        try:
+            processo = perfis.resolver(perfis_bbl, "process", nome)
+        except perfis.ErroPerfil:
+            continue
+        if nome != candidatos[0]:
+            avisos.append(f"Perfil {candidatos[0]} não existe nesta instalação: usei {nome}.")
+        camada = float(processo.get("layer_height", boas_praticas.CAMADA_MODELO))
+        if camada != boas_praticas.CAMADA_MODELO:
+            fora = boas_praticas.alturas_fora_da_camada(slots, camada)
+            if fora:
+                avisos.append(
+                    f"Camada de {camada} mm: alturas {fora[:5]} mm não são múltiplas dela e "
+                    "vão arredondar; para relevo fino, use a intenção padrao.")
+        return {**secao, "processo": nome}
+    raise perfis.ErroPerfil(f"nenhum perfil de processo encontrado: {candidatos}")
+
+
+def processar(entrada, config, bambu, *, copias=1, maximo=False, intencao="padrao",
+              ajustar=True, executar=subprocess.run):
     """Do .3mf da skill ao fatiado conferido. Devolve o relatório.
 
     `copias` > 1 monta um lote em grade na mesma placa. Se não couberem todas, `ErroLote`;
-    com `maximo`, fatia as que cabem e avisa.
+    com `maximo`, fatia as que cabem e avisa. `intencao` e a geometria escolhem perfil e
+    ajustes de boas práticas; `ajustar=False` usa só o perfil configurado.
     """
+    if intencao not in boas_praticas.INTENCOES:
+        raise ValueError(f"--intencao: use {', '.join(boas_praticas.INTENCOES)}")
     if copias < 1:
         raise ValueError(f"--copias precisa ser 1 ou mais (veio {copias}).")
     entrada = Path(entrada)
@@ -192,6 +222,10 @@ def processar(entrada, config, bambu, *, copias=1, maximo=False, executar=subpro
     elif versao != perfis.VERSAO_TESTADA:
         avisos.append(f"Bambu Studio {versao}: testado na {perfis.VERSAO_TESTADA}.")
     perfis_bbl = perfis.pasta_perfis(bambu["exe"])
+    chaves, motivos = {}, []
+    if ajustar:
+        secao = escolher_processo(perfis_bbl, secao, intencao, slots, avisos)
+        chaves, motivos = boas_praticas.ajustes(imprimibilidade(slots), intencao)
 
     destino = entrada.parent / PASTA_FATIADOS / entrada.stem
     destino.mkdir(parents=True, exist_ok=True)
@@ -199,6 +233,10 @@ def processar(entrada, config, bambu, *, copias=1, maximo=False, executar=subpro
     with tempfile.TemporaryDirectory(dir=destino) as temporario:
         pasta = Path(temporario)
         base = perfis.config_base(perfis_bbl, secao, cores, versao)
+        aplicadas, ignoradas = boas_praticas.aplicar(base, chaves)
+        if ignoradas:
+            avisos.append("Ajustes sem chave no perfil desta instalação, não aplicados: "
+                          + ", ".join(ignoradas))
         for y_base in Y_TORRE:
             y_torre = round(y_base * mesa / MESA_DE_REFERENCIA_MM, 3)
             posicoes, cabem = projeto_bambu.grade(
@@ -241,6 +279,9 @@ def processar(entrada, config, bambu, *, copias=1, maximo=False, executar=subpro
                 "filamentos": filamentos,
                 "avisos": avisos + list(resumo.avisos),
             }
+            if ajustar and (aplicadas or intencao != "padrao"):
+                relatorio["ajustes"] = {"intencao": intencao, "processo": secao["processo"],
+                                        "chaves": aplicadas, "motivos": motivos}
             if n > 1:
                 relatorio["copias"] = n
                 relatorio["por_unidade"] = {
@@ -271,6 +312,10 @@ def main(argv=None):
                         help="quantas cópias na mesma placa (lote), padrão 1")
     parser.add_argument("--maximo", action="store_true",
                         help="com --copias: se não couberem todas, fatia as que cabem")
+    parser.add_argument("--intencao", choices=boas_praticas.INTENCOES, default="padrao",
+                        help="padrao (0,12 mm), detalhe, rapido (0,24 mm) ou resistente")
+    parser.add_argument("--sem-ajustes", action="store_true",
+                        help="não aplica as boas práticas: só o perfil configurado")
     parser.add_argument("--abrir", action="store_true", help="mostra o fatiado no Bambu Studio")
     parser.add_argument("--modelador", help="fusion ou blender, para o registro")
     parser.add_argument("--documento", help="nome do documento no modelador, para o registro")
@@ -291,7 +336,8 @@ def main(argv=None):
         return 4
     try:
         relatorio = processar(args.entrada, config, bambu,
-                              copias=args.copias, maximo=args.maximo)
+                              copias=args.copias, maximo=args.maximo,
+                              intencao=args.intencao, ajustar=not args.sem_ajustes)
     except ErroLote as erro:
         cfg.imprimir_json({"erro": str(erro), "pedidas": erro.pedidas, "cabem": erro.cabem,
                            "placas": erro.placas})

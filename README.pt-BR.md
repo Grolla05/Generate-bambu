@@ -305,6 +305,7 @@ Generate-bambu/
 │       │   ├── fusion-api.md       # receitas testadas de script, validação e exportação
 │       │   ├── blender-api.md      # receitas testadas para forma orgânica
 │       │   ├── bambu-cliques.md    # plano B por cliques
+│       │   ├── boas-praticas.md    # de onde vêm o perfil e os ajustes do --intencao
 │       │   ├── fdm-a1.md           # espessuras, folgas, orientação e balanços da A1
 │       │   └── limites.md          # triagem do que cabe (ou não) no método
 │       ├── modelos/                # peças-base testadas no Fusion, parâmetros no topo
@@ -318,6 +319,7 @@ Generate-bambu/
 │           ├── detectar_modeladores.py  # qual modelador usar
 │           ├── validar.py          # imprimibilidade: parede fina, corpo flutuando, balanço
 │           ├── fatiar.py           # fatia pelo CLI do Bambu Studio
+│           ├── boas_praticas.py    # perfil e ajustes do slicer pela intenção e pela geometria
 │           ├── projeto_bambu.py    # monta o projeto nativo
 │           ├── perfis.py           # resolve os perfis instalados
 │           ├── bambu_3mf.py        # lê tempo e gramas do fatiado

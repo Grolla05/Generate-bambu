@@ -305,6 +305,7 @@ Generate-bambu/
 │       │   ├── fusion-api.md       # tested recipes for scripting, validation and export
 │       │   ├── blender-api.md      # tested recipes for organic shapes
 │       │   ├── bambu-cliques.md    # click-based plan B
+│       │   ├── boas-praticas.md    # where --intencao profiles and settings come from
 │       │   ├── fdm-a1.md           # A1 thicknesses, clearances, orientation and overhangs
 │       │   └── limites.md          # triage of what fits (or not) the method
 │       ├── modelos/                # base parts tested in Fusion, parameters at the top
@@ -318,6 +319,7 @@ Generate-bambu/
 │           ├── detectar_modeladores.py  # which modeler to use
 │           ├── validar.py          # printability: thin walls, floating bodies, overhangs
 │           ├── fatiar.py           # slices through the Bambu Studio CLI
+│           ├── boas_praticas.py    # profile and slicer settings from intent and geometry
 │           ├── projeto_bambu.py    # builds the native project
 │           ├── perfis.py           # resolves the installed profiles
 │           ├── bambu_3mf.py        # reads time and grams from the sliced file

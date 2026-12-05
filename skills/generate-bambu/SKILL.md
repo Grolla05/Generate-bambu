@@ -63,6 +63,7 @@ Arquivos desta skill (leia sob demanda):
 | `scripts/config.py` | pasta de saída, Bambu Studio, máquina, projeto do Fusion |
 | `referencias/bambu-cliques.md` | plano B, se o passo 4 falhar |
 | `referencias/fdm-a1.md` | ao decidir espessura, folga, orientação, balanço |
+| `referencias/boas-praticas.md` | passo 4 — de onde vêm o perfil e os ajustes do `--intencao` |
 | `referencias/limites.md` | quando o pedido não couber no método |
 | `referencias/agentes.md` | para traduzir uma capacidade na ferramenta do seu agente, ou ligar o MCP do Fusion |
 
@@ -216,7 +217,10 @@ houve; e os avisos que importam, incluindo os de imprimibilidade do 1c.
 
 **Pare aqui.** Pergunte diretamente se está aprovado ou o que mudar.
 
-Na mesma mensagem, pergunte **quantas cópias** vão na placa (padrão 1). Lembrancinha
+Na mesma mensagem, pergunte **quantas cópias** vão na placa (padrão 1) e, se o uso
+não estiver claro, se a peça é de **enfeite com detalhe**, se tem **pressa** ou se vai
+**fazer força** (vira `--intencao detalhe`, `rapido` ou `resistente`; sem resposta,
+`padrao`). Lembrancinha
 e chaveiro costumam sair em lote: não suponha a quantidade, ela vira `--copias` no
 passo 4.
 
@@ -270,6 +274,13 @@ Um arquivo. Nada de ZIP, nada de pasta com várias peças soltas, nada de STL.
 ```
 python scripts/fatiar.py "<pasta_saida>/<nome-da-peca>.3mf" --abrir --modelador fusion --documento "<nome no modelador>"
 ```
+
+Boas práticas: `--intencao` com a resposta do passo 2. A geometria liga sozinha brim
+(base pequena), aceleração menor (peça esbelta) e suporte (balanço acima de 60°); o
+relatório traz `ajustes` com o perfil, as chaves e o motivo de cada uma: diga isso em
+uma linha. `rapido` usa 0,24 mm e avisa se o relevo não for múltiplo dela.
+`--sem-ajustes` só se o usuário pedir o perfil puro. Detalhes em
+`referencias/boas-praticas.md`.
 
 Lote: acrescente `--copias N` com a quantidade do passo 2. O script monta uma grade na
 mesma placa (5 mm entre cópias, longe da torre de purga). Se não couberem todas, ele
