@@ -11,6 +11,7 @@ purga fica de fora de propósito: o CLI calcula pelas cores.
 Stdlib pura.
 """
 
+import functools
 import json
 from pathlib import Path
 
@@ -63,11 +64,14 @@ def pasta_perfis(exe):
     return Path(exe).parent / "resources" / "profiles" / "BBL"
 
 
+@functools.lru_cache(maxsize=None)
 def _indice(pasta, tipo):
+    """{nome do perfil: arquivo}. Varre e decodifica centenas de JSON: por isso fica em cache
+    por (pasta, tipo) durante o processo. O dict é compartilhado: só leia, nunca altere."""
     indice = {}
-    for arquivo in (pasta / tipo).rglob("*.json"):
+    for arquivo in (Path(pasta) / tipo).rglob("*.json"):
         try:
-            indice[json.loads(arquivo.read_text(encoding="utf-8"))["name"]] = arquivo
+            indice[json.loads(arquivo.read_text(encoding="utf-8-sig"))["name"]] = arquivo
         except (KeyError, TypeError, ValueError):
             continue
     return indice
@@ -78,7 +82,7 @@ def resolver(pasta, tipo, nome, indice=None):
     indice = _indice(pasta, tipo) if indice is None else indice
     if nome not in indice:
         raise ErroPerfil(f"perfil de {tipo} não encontrado: {nome}")
-    dados = json.loads(indice[nome].read_text(encoding="utf-8"))
+    dados = json.loads(indice[nome].read_text(encoding="utf-8-sig"))
     completo = {}
     if dados.get("inherits"):
         completo = resolver(pasta, tipo, dados["inherits"], indice)
@@ -102,6 +106,16 @@ def _vetores_de_filamento(filamentos):
 
 def config_projeto(pasta, bambu, cores, versao, y_torre):
     """Config do projeto para N filamentos. `bambu` é a seção bambu_studio da configuração."""
+    return com_torre(config_base(pasta, bambu, cores, versao), y_torre)
+
+
+def com_torre(base, y_torre):
+    """Cópia da config base com a torre de purga em `y_torre`: muda a cada tentativa."""
+    return {**base, "wipe_tower_y": [str(y_torre)] * 2}
+
+
+def config_base(pasta, bambu, cores, versao):
+    """Tudo o que não depende da posição da torre: monte uma vez antes das tentativas."""
     impressora, processo = bambu["impressora"], bambu["processo"]
     filamento = resolver(pasta, "filament", bambu["filamento_padrao"])
     n = len(cores)
@@ -134,6 +148,5 @@ def config_projeto(pasta, bambu, cores, versao, y_torre):
         "inherits_group": [""] * (n + 2),
         "different_settings_to_system": [""] * (n + 2),
         "wipe_tower_x": ["15", "15"],
-        "wipe_tower_y": [str(y_torre)] * 2,
     })
     return config
