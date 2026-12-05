@@ -115,14 +115,15 @@ def _modelo_raiz(n, pai, x, y, versao):
     )
 
 
-def _model_settings(slots, pai, nome):
+def _model_settings(slots, pai, nome, extrusores=None):
+    extrusores = extrusores or list(range(1, len(slots) + 1))
     partes = []
-    for i, s in enumerate(slots, 1):
+    for i, (s, extrusor) in enumerate(zip(slots, extrusores, strict=True), 1):
         partes.append(
             f'    <part id="{i}" subtype="normal_part" uuid="{uuid.uuid4()}">\n'
             f'      <metadata key="name" value={quoteattr(s["slot"])}/>\n'
             '      <metadata key="matrix" value="1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1"/>\n'
-            f'      <metadata key="extruder" value="{i}"/>\n'
+            f'      <metadata key="extruder" value="{extrusor}"/>\n'
             f'      <mesh_stat face_count="{len(s["tris"])}" edges_fixed="0" '
             'degenerate_facets="0" facets_removed="0" facets_reversed="0" '
             'backwards_edges="0"/>\n    </part>'
@@ -141,8 +142,12 @@ def _model_settings(slots, pai, nome):
     )
 
 
-def gravar_projeto(slots, saida, configuracao, nome, versao, posicao):
-    """Grava o projeto com a peça em `posicao` (canto x0, y0) e a base em z = 0."""
+def gravar_projeto(slots, saida, configuracao, nome, versao, posicao, extrusores=None):
+    """Grava o projeto com a peça em `posicao` (canto x0, y0) e a base em z = 0.
+
+    `extrusores` diz o filamento (1-based) de cada slot; padrão: slot i no filamento i.
+    Com o mapa do AMS, o filamento é a bandeja onde o carretel está.
+    """
     xmin, ymin, zmin, xmax, ymax, _ = caixa(slots)
     cx, cy = (xmin + xmax) / 2, (ymin + ymax) / 2
     n, pai = len(slots), len(slots) + 1
@@ -154,5 +159,5 @@ def gravar_projeto(slots, saida, configuracao, nome, versao, posicao):
         z.writestr("3D/3dmodel.model", _modelo_raiz(n, pai, x, y, versao))
         z.writestr("3D/_rels/3dmodel.model.rels", _RELS.format(_OBJETOS))
         z.writestr(_OBJETOS.lstrip("/"), _modelo_objetos(slots, -cx, -cy, -zmin))
-        z.writestr("Metadata/model_settings.config", _model_settings(slots, pai, nome))
+        z.writestr("Metadata/model_settings.config", _model_settings(slots, pai, nome, extrusores))
         z.writestr("Metadata/project_settings.config", json.dumps(configuracao, indent=1))

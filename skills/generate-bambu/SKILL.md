@@ -288,7 +288,14 @@ carregados. Não afirme o que está na tela sem ver: sem captura de tela, pergun
 **Sobre os rolos.** Cada `slotN` deveria estar na bandeja N do AMS, mas quem casa
 filamento com bandeja é a janela de envio do Bambu Studio. Se o usuário quiser,
 `python scripts/status.py --conferir <fatiado>` compara os slots com o que a A1
-informa. Use só com pedido dele: é leitura, mas fala com a impressora.
+informa (cor por ΔE2000). Use só com pedido dele: é leitura, mas fala com a impressora.
+
+**Mapear no AMS antes de fatiar** (também só com pedido dele):
+`python scripts/status.py --salvar` grava a foto das bandejas em `ams.json`, e
+`fatiar.py ... --ams` põe cada slot no filamento da bandeja de cor e material mais
+parecidos. O relatório traz `ams.bandeja` (slot → bandeja), `ams.delta_e` e
+`ams.faltando`: carretel que não está no AMS, com a bandeja onde colocar (e o nome,
+se o usuário tiver `~/.generate-bambu/cores.json`). Diga isso antes do passo 6.
 
 ---
 

@@ -320,6 +320,7 @@ Generate-bambu/
 │           ├── perfis.py           # resolves the installed profiles
 │           ├── bambu_3mf.py        # reads time and grams from the sliced file
 │           ├── registro.py         # local log of every sliced part
+│           ├── cores.py            # ΔE2000 color distance and AMS slot mapping
 │           └── status.py           # printer status, read-only
 ├── .github/
 │   └── workflows/

@@ -1,10 +1,11 @@
 """Fatia um .3mf da skill pelo CLI do Bambu Studio, sem interface e sem clique.
 
-    python fatiar.py <peca>.3mf [--abrir] [--modelador fusion] [--documento "Nome"]
+    python fatiar.py <peca>.3mf [--ams] [--abrir] [--modelador fusion] [--documento "Nome"]
 
 Grava em <pasta da peça>/_fatiados/<peca>/<peca>.gcode.3mf e devolve JSON com tempo,
 gramas, camadas e dimensões. Anota a peça no registro local. --abrir mostra o resultado
-no Bambu Studio.
+no Bambu Studio. --ams põe cada slot no filamento da bandeja de cor mais parecida, pela
+foto que `status.py --salvar` gravou (este script continua sem falar com a impressora).
 
 ESTE SCRIPT NÃO IMPRIME. Não fala com a impressora: quem manda imprimir é o usuário, no
 botão Print plate.
@@ -28,6 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "helpers"))
 
 import bambu_3mf  # noqa: E402
 import config as cfg  # noqa: E402
+import cores as paleta  # noqa: E402
 import diagnostico  # noqa: E402
 import perfis  # noqa: E402
 import projeto_bambu  # noqa: E402
@@ -140,8 +142,57 @@ def _mover_fatiado(arquivo, destino, nome, avisos):
         return alternativo
 
 
-def processar(entrada, config, bambu, *, executar=subprocess.run):
-    """Do .3mf da skill ao fatiado conferido. Devolve o relatório."""
+MATERIAIS = ("PETG", "PLA", "ABS", "ASA", "TPU", "PC", "PA")
+
+
+def _material_do_perfil(nome):
+    """PLA, PETG... a partir do nome do perfil de filamento (Bambu PLA Basic @BBL A1)."""
+    palavras = nome.upper().replace("-", " ").split()
+    return next((m for m in MATERIAIS if m in palavras), None)
+
+
+def mapa_do_ams(slots, cores_slots, material, arquivo_ams, avisos, catalogo=()):
+    """(extrusores, cores do projeto, resumo) com cada slot na bandeja mais parecida."""
+    try:
+        bandejas, idade = paleta.ler_ams(arquivo_ams)
+    except FileNotFoundError as erro:
+        raise ValueError(
+            f"Sem foto do AMS em {arquivo_ams}: rode status.py --salvar antes do --ams."
+        ) from erro
+    if not bandejas:
+        raise ValueError("A foto do AMS não tem bandejas (impressora sem AMS): fatie sem --ams.")
+    if idade > paleta.AMS_VELHO_S:
+        avisos.append(f"Foto do AMS de {idade / 60:.0f} min atrás: rode status.py --salvar "
+                      "se trocou carretel.")
+    pedido = [{"slot": s["slot"], "cor": c, "material": material}
+              for s, c in zip(slots, cores_slots, strict=True)]
+    resultado = paleta.mapear(pedido, bandejas)
+    extrusores = [resultado["mapa"][s["slot"]] for s in slots]
+    # Filamento i do projeto com a cor do carretel da bandeja i: o diálogo de impressão
+    # do Bambu Studio casa por cor e acerta sozinho. Onde falta carretel, a cor da peça.
+    por_bandeja = {b["slot"]: b for b in bandejas}
+    trocar = {f["colocar_na_bandeja"]: f["cor"] for f in resultado["faltando"]}
+    cores_projeto = []
+    for indice in range(1, max(extrusores) + 1):
+        bandeja = por_bandeja.get(indice) or {}
+        cor = None if bandeja.get("vazia") else bandeja.get("cor")
+        if indice in trocar or (cor is None and indice in extrusores):
+            cor = trocar.get(indice) or cores_slots[extrusores.index(indice)]
+        cores_projeto.append(cor or "#FFFFFF")
+    for falta in resultado["faltando"]:
+        nome = paleta.nome_no_catalogo(falta["cor"], material, catalogo) if catalogo else None
+        falta["nome"] = nome
+        avisos.append(
+            f"{falta['slot']}: coloque {material or 'filamento'} {nome or falta['cor']} na "
+            f"bandeja {falta['colocar_na_bandeja']}")
+    return extrusores, cores_projeto, resultado
+
+
+def processar(entrada, config, bambu, *, ams=False, executar=subprocess.run):
+    """Do .3mf da skill ao fatiado conferido. Devolve o relatório.
+
+    `ams` usa a foto do AMS (`ams.json`) para pôr cada slot no filamento da bandeja certa.
+    """
     entrada = Path(entrada)
     maquina = config["maquina"]
     mesa = maquina["mesa_mm"]
@@ -165,13 +216,20 @@ def processar(entrada, config, bambu, *, executar=subprocess.run):
     elif versao != perfis.VERSAO_TESTADA:
         avisos.append(f"Bambu Studio {versao}: testado na {perfis.VERSAO_TESTADA}.")
     perfis_bbl = perfis.pasta_perfis(bambu["exe"])
+    extrusores, cores_projeto, mapa = list(range(1, len(slots) + 1)), cores, None
+    if ams:
+        arquivo_config = cfg.caminho_config()
+        extrusores, cores_projeto, mapa = mapa_do_ams(
+            slots, cores, _material_do_perfil(secao["filamento_padrao"]),
+            paleta.caminho_ams(arquivo_config), avisos, paleta.ler_catalogo(arquivo_config),
+        )
 
     destino = entrada.parent / PASTA_FATIADOS / entrada.stem
     destino.mkdir(parents=True, exist_ok=True)
     ultimo_erro = None
     with tempfile.TemporaryDirectory(dir=destino) as temporario:
         pasta = Path(temporario)
-        base = perfis.config_base(perfis_bbl, secao, cores, versao)
+        base = perfis.config_base(perfis_bbl, secao, cores_projeto, versao)
         for y_base in Y_TORRE:
             y_torre = round(y_base * mesa / MESA_DE_REFERENCIA_MM, 3)
             posicao = projeto_bambu.posicionar(largura, profundidade, len(slots), y_torre, mesa)
@@ -180,7 +238,7 @@ def processar(entrada, config, bambu, *, executar=subprocess.run):
             configuracao = perfis.com_torre(base, y_torre)
             projeto = pasta / "projeto.3mf"
             projeto_bambu.gravar_projeto(
-                slots, projeto, configuracao, entrada.stem, versao, posicao
+                slots, projeto, configuracao, entrada.stem, versao, posicao, extrusores
             )
             try:
                 arquivo, resultado = fatiar(bambu["exe"], projeto, pasta, executar=executar)
@@ -193,7 +251,11 @@ def processar(entrada, config, bambu, *, executar=subprocess.run):
             medidas = _dimensoes(resultado)
             conferir(resumo, medidas, esperado, float(configuracao["layer_height"]), slots)
             final = _mover_fatiado(arquivo, destino, entrada.stem, avisos)
-            return {
+            por_filamento = {f.slot: f for f in resumo.filamentos}
+            usados = [por_filamento.get(e) for e in extrusores]
+            if None in usados:  # slice_info sem id: cai na ordem, como antes do --ams
+                usados = list(resumo.filamentos)
+            relatorio = {
                 "arquivo": str(final),
                 "tempo_s": resumo.tempo_estimado_s,
                 "peso_g": resumo.peso_g,
@@ -202,10 +264,17 @@ def processar(entrada, config, bambu, *, executar=subprocess.run):
                 "dimensoes_mm": medidas or esperado,
                 "filamentos": [
                     {"slot": s["slot"], "cor": f.cor_hex, "g": f.usado_g}
-                    for s, f in zip(slots, resumo.filamentos, strict=True)
+                    for s, f in zip(slots, usados, strict=True)
                 ],
                 "avisos": avisos + list(resumo.avisos),
             }
+            if mapa is not None:
+                relatorio["ams"] = {
+                    "bandeja": dict(zip((s["slot"] for s in slots), extrusores, strict=True)),
+                    "delta_e": mapa["delta_e"],
+                    "faltando": mapa["faltando"],
+                }
+            return relatorio
     if ultimo_erro:
         raise ErroFatiamento(
             f"Sem lugar para a torre de purga nesta mesa. {ultimo_erro}", ultimo_erro.codigo
@@ -224,6 +293,8 @@ def abrir_no_bambu(exe, arquivo):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("entrada", help=".3mf gerado no passo 3")
+    parser.add_argument("--ams", action="store_true",
+                        help="põe cada slot na bandeja de cor mais parecida (ams.json)")
     parser.add_argument("--abrir", action="store_true", help="mostra o fatiado no Bambu Studio")
     parser.add_argument("--modelador", help="fusion ou blender, para o registro")
     parser.add_argument("--documento", help="nome do documento no modelador, para o registro")
@@ -243,7 +314,7 @@ def main(argv=None):
         cfg.imprimir_json({"erro": bambu.get("erro") or "Bambu Studio não encontrado."})
         return 4
     try:
-        relatorio = processar(args.entrada, config, bambu)
+        relatorio = processar(args.entrada, config, bambu, ams=args.ams)
     except ErroFatiamento as erro:
         cfg.imprimir_json({"erro": str(erro), "codigo": erro.codigo})
         return 3

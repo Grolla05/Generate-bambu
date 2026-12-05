@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+from datetime import datetime, timedelta, timezone
 import zipfile
 from pathlib import Path
 
@@ -313,7 +314,7 @@ def test_main_abrir_falhando_ainda_imprime_relatorio(tmp_path, monkeypatch, caps
     monkeypatch.setenv("GENERATE_BAMBU_CONFIG", str(tmp_path / "c.json"))
     monkeypatch.setattr(ft.diagnostico, "achar_bambu_studio",
                         lambda _: {"exe": "x.exe", "versao": None, "origem": "config"})
-    monkeypatch.setattr(ft, "processar", lambda *_: {"arquivo": "a.gcode.3mf", "avisos": []})
+    monkeypatch.setattr(ft, "processar", lambda *_, **__: {"arquivo": "a.gcode.3mf", "avisos": []})
     monkeypatch.setattr(ft.registro, "anotar", lambda *_, **__: {"id": "A01"})
 
     def popen_quebrado(*_, **__):
@@ -474,3 +475,55 @@ def test_ler_3mf_corrompido(tmp_path):
 @pytest.mark.parametrize("valor, esperado", [("#e8b647", "#E8B647"), ("E8B647FF", "#E8B647")])
 def test_normalizar_hex(valor, esperado):
     assert bambu_3mf.normalizar_hex(valor) == esperado
+
+
+def _foto_ams(tmp_path, monkeypatch, bandejas, horas=0):
+    config_arquivo = tmp_path / "cfg" / "config.json"
+    config_arquivo.parent.mkdir()
+    monkeypatch.setenv("GENERATE_BAMBU_CONFIG", str(config_arquivo))
+    data = datetime.now(timezone.utc) - timedelta(hours=horas)
+    (config_arquivo.parent / "ams.json").write_text(json.dumps(
+        {"data": data.isoformat(), "bandejas": bandejas}), encoding="utf-8")
+
+
+def _b(slot, cor):
+    return {"slot": slot, "cor": cor, "material": "PLA", "em_uso": False, "vazia": False}
+
+
+def test_ams_poe_cada_slot_na_bandeja_da_cor(entrada, config, bambu, tmp_path, monkeypatch):
+    _foto_ams(tmp_path, monkeypatch, [_b(1, "#1A73E8"), _b(2, "#E8B647")])
+
+    r = ft.processar(entrada, config, bambu, ams=True, executar=executor())
+
+    assert r["ams"]["bandeja"] == {"slot1": 2, "slot2": 1}
+    assert r["ams"]["faltando"] == []
+    # o filamento 2 do fatiado é o do slot1
+    assert r["filamentos"][0] == {"slot": "slot1", "cor": "#1A73E8", "g": 2.2}
+    projeto = next((entrada.parent / "_fatiados" / "chaveiro").glob("*.gcode.3mf"))
+    with zipfile.ZipFile(projeto) as z:
+        ajustes = json.loads(z.read("Metadata/project_settings.config"))
+    assert ajustes["filament_colour"] == ["#1A73E8", "#E8B647"]
+
+
+def test_ams_avisa_carretel_que_falta_e_foto_velha(entrada, config, bambu, tmp_path,
+                                                    monkeypatch):
+    _foto_ams(tmp_path, monkeypatch, [_b(1, "#E8B647"), _b(2, "#000000")], horas=3)
+
+    r = ft.processar(entrada, config, bambu, ams=True, executar=executor())
+
+    assert r["ams"]["faltando"][0]["slot"] == "slot2"
+    assert any("bandeja 2" in a for a in r["avisos"])
+    assert any("min atrás" in a for a in r["avisos"])
+
+
+def test_ams_sem_foto_pede_o_status(entrada, config, bambu, tmp_path, monkeypatch):
+    monkeypatch.setenv("GENERATE_BAMBU_CONFIG", str(tmp_path / "vazio" / "config.json"))
+
+    with pytest.raises(ValueError, match="status.py --salvar"):
+        ft.processar(entrada, config, bambu, ams=True, executar=executor())
+
+
+def test_material_do_perfil():
+    assert ft._material_do_perfil("Bambu PLA Basic @BBL A1") == "PLA"
+    assert ft._material_do_perfil("Bambu PETG HF @BBL A1") == "PETG"
+    assert ft._material_do_perfil("Generic") is None
