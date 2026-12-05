@@ -1,14 +1,19 @@
 """Vaso: revolução do perfil da parede, uma cor.
 
 slot1 = vaso. Mude só o bloco de parâmetros e rode o arquivo inteiro com
-fusion_mcp_execute (featureType "script"). O perfil fica no plano XZ, onde o Y
-do sketch é o −Z do mundo: por isso as alturas entram negativas no sketch.
-Parede inclinada mais de 45° da vertical pede suporte, e o script recusa.
+fusion_mcp_execute (featureType "script"), com HELPERS apontando para a pasta
+helpers/ da skill. O perfil fica no plano XZ, onde o Y do sketch é o −Z do
+mundo: por isso as alturas entram negativas no sketch. Parede inclinada mais de
+45° da vertical pede suporte, e o script recusa.
 """
-import adsk.core
-import adsk.fusion
+import importlib
 import json
 import math
+import os
+import sys
+
+import adsk.core
+import adsk.fusion
 
 # --- parâmetros (mm) --------------------------------------------------------
 ALTURA_CAMADAS = 667   # 667 x 0,12 = 80,04 mm
@@ -19,11 +24,30 @@ PISO_CAMADAS = 10      # 10 x 0,12 = 1,20 mm
 COR = '#c0392b'
 # ----------------------------------------------------------------------------
 
+HELPERS = r'<pasta da skill>/helpers'   # o agente troca pela pasta real da skill
 CAMADA = 0.12
 
 
-def cm(mm):
-    return mm / 10.0
+def carregar_kit():
+    """Importa helpers/fusion_kit.py da skill, sempre recarregado.
+
+    Rodando o arquivo de dentro da skill, acha a pasta sozinho; colado no
+    fusion_mcp_execute, precisa de HELPERS com a pasta helpers/ real.
+    """
+    pasta = HELPERS
+    if pasta.startswith('<'):
+        try:
+            pasta = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, 'helpers')
+        except NameError:
+            pasta = ''
+    pasta = os.path.normpath(pasta) if pasta else ''
+    if not pasta or not os.path.isfile(os.path.join(pasta, 'fusion_kit.py')):
+        raise RuntimeError(f'fusion_kit.py não encontrado em {pasta!r}: '
+                           'ponha em HELPERS a pasta helpers/ da skill')
+    if pasta not in sys.path:
+        sys.path.insert(0, pasta)
+    import fusion_kit
+    return importlib.reload(fusion_kit)
 
 
 def run(context):
@@ -36,13 +60,9 @@ def run(context):
     if PAREDE < 0.8:
         raise RuntimeError('PAREDE abaixo de 0,8 mm não imprime com bico de 0,4')
 
-    app = adsk.core.Application.get()
-    app.documents.add(adsk.core.DocumentTypes.FusionDesignDocumentType)
-    des = adsk.fusion.Design.cast(app.activeProduct)
-    des.designType = adsk.fusion.DesignTypes.ParametricDesignType
-    des.fusionUnitsManager.distanceDisplayUnits = \
-        adsk.fusion.DistanceUnits.MillimeterDistanceUnits
-    root = des.rootComponent
+    kit = carregar_kit()
+    cm = kit.cm
+    app, des, root = kit.documento_novo()
     VI = adsk.core.ValueInput
     P = adsk.core.Point3D.create
 
@@ -50,21 +70,6 @@ def run(context):
     up.add('camada', VI.createByString(f'{CAMADA} mm'), 'mm', 'altura de camada')
     up.add('altura', VI.createByString(f'{ALTURA_CAMADAS} * camada'), 'mm', 'vaso')
     up.add('piso', VI.createByString(f'{PISO_CAMADAS} * camada'), 'mm', 'fundo')
-
-    lib = app.materialLibraries.itemByName('Fusion Appearance Library')
-    modelo = lib.appearances.itemByName('Paint - Enamel Glossy (Yellow)')
-
-    def colorir(body, hexcor):
-        nome = 'cor_' + hexcor.lower()
-        a = des.appearances.itemByName(nome)
-        if not a:
-            a = des.appearances.addByCopy(modelo, nome)
-            r, g, b = (int(hexcor[i:i + 2], 16) for i in (1, 3, 5))
-            for p in a.appearanceProperties:
-                if isinstance(p, adsk.core.ColorProperty) and \
-                   p.id in ('opaque_albedo', 'generic_diffuse'):
-                    p.value = adsk.core.Color.create(r, g, b, 255)
-        body.appearance = a
 
     # raio externo na altura do piso, para a parede interna seguir a inclinação
     r_piso = RAIO_BASE + (RAIO_TOPO - RAIO_BASE) * piso / altura
@@ -86,7 +91,7 @@ def run(context):
     ri.setAngleExtent(False, VI.createByString('360 deg'))
     vaso = rv.add(ri).bodies.item(0)
     vaso.name = 'slot1_vaso'
-    colorir(vaso, COR)
+    kit.colorir(vaso, COR)
 
     bb = vaso.boundingBox
     z0, z1 = bb.minPoint.z * 10, bb.maxPoint.z * 10

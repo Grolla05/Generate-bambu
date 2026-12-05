@@ -120,7 +120,7 @@ def test_so_sobra_o_fatiado_na_pasta(entrada, config, bambu):
     ft.processar(entrada, config, bambu, executar=executor())
 
     pasta = entrada.parent / "_fatiados" / "chaveiro"
-    assert [p.name for p in pasta.iterdir()] == ["chaveiro.gcode.3mf"]
+    assert sorted(p.name for p in pasta.iterdir()) == ["chaveiro.gcode.3mf", "chaveiro.png"]
 
 
 def test_comando_fatia_so_a_placa_um_sem_rearranjar(entrada, config, bambu):
@@ -313,7 +313,7 @@ def test_main_abrir_falhando_ainda_imprime_relatorio(tmp_path, monkeypatch, caps
     monkeypatch.setenv("GENERATE_BAMBU_CONFIG", str(tmp_path / "c.json"))
     monkeypatch.setattr(ft.diagnostico, "achar_bambu_studio",
                         lambda _: {"exe": "x.exe", "versao": None, "origem": "config"})
-    monkeypatch.setattr(ft, "processar", lambda *_: {"arquivo": "a.gcode.3mf", "avisos": []})
+    monkeypatch.setattr(ft, "processar", lambda *_, **__: {"arquivo": "a.gcode.3mf", "avisos": []})
     monkeypatch.setattr(ft.registro, "anotar", lambda *_, **__: {"id": "A01"})
 
     def popen_quebrado(*_, **__):
@@ -474,3 +474,96 @@ def test_ler_3mf_corrompido(tmp_path):
 @pytest.mark.parametrize("valor, esperado", [("#e8b647", "#E8B647"), ("E8B647FF", "#E8B647")])
 def test_normalizar_hex(valor, esperado):
     assert bambu_3mf.normalizar_hex(valor) == esperado
+
+
+def test_grade_uma_copia_e_o_posicionar_de_sempre():
+    assert pb.grade(40, 40, 1, 1, 207.957) == ([(108, 108)], 1)
+    assert pb.grade(200, 200, 1, 2, 207.957) == ([], 0)
+
+
+def test_grade_doze_chaveiros_em_bloco_sem_sobrepor():
+    posicoes, cabem = pb.grade(30, 10, 12, 2, 207.957)
+
+    assert len(posicoes) == 12 and cabem >= 12
+    for i, (xa, ya) in enumerate(posicoes):
+        assert pb.MARGEM_MM <= xa and xa + 30 <= 256 - pb.MARGEM_MM
+        assert pb.MARGEM_MM <= ya and ya + 10 <= 256 - pb.MARGEM_MM
+        for xb, yb in posicoes[i + 1:]:
+            assert abs(xa - xb) >= 30 + pb.ESPACO_COPIAS_MM - 1e-9 or \
+                abs(ya - yb) >= 10 + pb.ESPACO_COPIAS_MM - 1e-9
+
+
+@pytest.mark.parametrize("n_slots", [1, 2])
+def test_grade_nao_cabe_diz_quantas_cabem(n_slots):
+    posicoes, cabem = pb.grade(80, 80, 12, n_slots, 207.957)
+
+    assert len(posicoes) == cabem < 12
+    assert cabem == (9 if n_slots == 1 else 8)  # multicor perde a célula da torre
+
+
+def test_grade_multicor_fica_fora_da_torre():
+    posicoes, _ = pb.grade(80, 80, 8, 2, 207.957)
+
+    for x0, y0 in posicoes:
+        assert x0 >= pb.TORRE_X_MM or y0 + 80 <= 207.957 - pb.FOLGA_TORRE_MM
+
+
+def test_projeto_com_copias_tem_um_item_e_uma_instancia_por_copia(tmp_path):
+    arquivo = tmp_path / "p.3mf"
+
+    pb.gravar_projeto([_slot("slot1", None)], arquivo, {}, "p", "1", [(10, 20), (30, 20)])
+
+    with zipfile.ZipFile(arquivo) as z:
+        raiz = z.read("3D/3dmodel.model").decode()
+        ajustes = z.read("Metadata/model_settings.config").decode()
+    assert raiz.count("<item ") == 2 and raiz.count('objectid="2"') == 2
+    assert "15.000000 25.000000 0" in raiz and "35.000000 25.000000 0" in raiz
+    assert ajustes.count("<model_instance>") == 2
+    assert '<metadata key="instance_id" value="1"/>' in ajustes
+    assert '<metadata key="identify_id" value="2"/>' in ajustes
+
+
+def test_lote_relata_placa_e_por_unidade(entrada, config, bambu):
+    r = ft.processar(entrada, config, bambu, copias=4, executar=executor())
+
+    assert r["copias"] == 4
+    assert r["peso_g"] == 8.15
+    assert r["por_unidade"]["peso_g"] == pytest.approx(2.04, abs=0.01)
+    assert r["por_unidade"]["tempo_s"] == pytest.approx(514.75)
+    assert r["por_unidade"]["filamentos"][0] == {"slot": "slot1", "cor": "#E8B647", "g": 1.11}
+
+
+def test_uma_copia_nao_muda_o_relatorio(entrada, config, bambu):
+    r = ft.processar(entrada, config, bambu, copias=1, executar=executor())
+
+    assert "copias" not in r and "por_unidade" not in r
+
+
+def test_lote_que_nao_cabe_recusa_sem_fatiar(entrada, config, bambu):
+    executar = executor()
+
+    with pytest.raises(ft.ErroLote) as erro:
+        ft.processar(entrada, config, bambu, copias=500, executar=executar)
+
+    assert erro.value.pedidas == 500 and 0 < erro.value.cabem < 500
+    assert erro.value.placas == -(-500 // erro.value.cabem)
+    assert executar.comandos == []
+
+
+def test_lote_maximo_fatia_as_que_cabem_e_avisa(entrada, config, bambu):
+    r = ft.processar(entrada, config, bambu, copias=500, maximo=True, executar=executor())
+
+    assert 1 < r["copias"] < 500
+    assert any("de 500 cópias" in a for a in r["avisos"])
+
+
+def test_copias_invalidas(entrada, config, bambu):
+    with pytest.raises(ValueError, match="--copias"):
+        ft.processar(entrada, config, bambu, copias=0, executar=executor())
+
+
+def test_conferir_olha_todas_as_copias():
+    resumo = bambu_3mf.Resumo3mf(True, 1, 1.0, 10, 0.12, [], [])
+
+    with pytest.raises(ft.ErroFatiamento, match="Dimensões"):
+        ft.conferir(resumo, [[10, 10, 2], [12, 10, 2]], [10, 10, 2], 0.12, [])
