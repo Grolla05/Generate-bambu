@@ -15,6 +15,7 @@ Códigos de saída: 0 ok, 2 entrada inválida. Stdlib pura.
 
 import argparse
 import json
+import os
 import re
 import sys
 from datetime import datetime
@@ -87,6 +88,8 @@ def anotar(relatorio, peca, origem, config, *, modelador=None, documento=None, a
     arquivo.parent.mkdir(parents=True, exist_ok=True)
     with arquivo.open("a", encoding="utf-8") as saida:
         saida.write(json.dumps(entrada, ensure_ascii=False) + "\n")
+        saida.flush()
+        os.fsync(saida.fileno())
     return {"id": entrada["id"], "arquivo": str(arquivo)}
 
 
@@ -154,7 +157,11 @@ def main(argv=None):
     p_adicionar.add_argument("--documento")
     args = parser.parse_args(argv)
 
-    config = cfg.carregar()
+    try:
+        config = cfg.carregar()
+    except ValueError as erro:
+        cfg.imprimir_json({"erro": str(erro)})
+        return 2
     if args.comando == "adicionar":
         try:
             relatorio = _relatorio_do_fatiado(args.fatiado)

@@ -67,6 +67,10 @@ PADRAO = {
 }
 
 
+class ErroConfig(ValueError):
+    """config.json ou segredos.json ilegível: a mensagem diz qual arquivo e o que fazer."""
+
+
 def caminho_config():
     env = os.environ.get("GENERATE_BAMBU_CONFIG")
     return Path(env) if env else Path.home() / ".generate-bambu" / "config.json"
@@ -89,9 +93,34 @@ def _mesclar(base, novo):
     return base
 
 
+def _ler_json(caminho):
+    """Objeto JSON do arquivo, ou ErroConfig dizendo qual arquivo corrigir."""
+    try:
+        dados = json.loads(caminho.read_text(encoding="utf-8-sig"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as erro:
+        raise ErroConfig(
+            f"{caminho.name} inválido em {caminho}: {erro} — corrija ou apague o arquivo"
+        ) from erro
+    if not isinstance(dados, dict):
+        raise ErroConfig(
+            f"{caminho.name} inválido em {caminho}: precisa ser um objeto JSON "
+            f"({{...}}), veio {type(dados).__name__} — corrija ou apague o arquivo"
+        )
+    return dados
+
+
 def _gravar(caminho, dados):
+    """Grava num .tmp ao lado e troca de uma vez: queda no meio não deixa arquivo cortado."""
     caminho.parent.mkdir(parents=True, exist_ok=True)
-    caminho.write_text(json.dumps(dados, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    temporario = caminho.with_name(caminho.name + ".tmp")
+    try:
+        with temporario.open("w", encoding="utf-8") as saida:
+            saida.write(json.dumps(dados, ensure_ascii=False, indent=2) + "\n")
+            saida.flush()
+            os.fsync(saida.fileno())
+        os.replace(temporario, caminho)
+    finally:
+        temporario.unlink(missing_ok=True)
 
 
 def carregar(caminho=None):
@@ -99,7 +128,7 @@ def carregar(caminho=None):
     caminho = caminho or caminho_config()
     config = copy.deepcopy(PADRAO)
     if caminho.is_file():
-        _mesclar(config, json.loads(caminho.read_text(encoding="utf-8-sig")))
+        _mesclar(config, _ler_json(caminho))
     return config
 
 
@@ -145,7 +174,7 @@ def access_code(caminho=None):
     arquivo = caminho_segredos(caminho)
     if not arquivo.is_file():
         return None
-    return json.loads(arquivo.read_text(encoding="utf-8-sig")).get("access_code")
+    return _ler_json(arquivo).get("access_code")
 
 
 def gravar_access_code(codigo, caminho=None):
@@ -197,7 +226,12 @@ def main(argv=None):
         gravar_access_code(getpass.getpass("Access code da impressora: ").strip())
         print(f"Gravado em {caminho_segredos()}")
         return 0
-    imprimir_json(mostrar())
+    try:
+        dados = mostrar()
+    except ValueError as erro:
+        imprimir_json({"erro": str(erro)})
+        return 2
+    imprimir_json(dados)
     return 0
 
 
