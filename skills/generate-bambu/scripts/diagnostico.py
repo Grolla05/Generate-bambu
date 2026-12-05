@@ -9,6 +9,7 @@ fora do caminho padrão (o instalador deixa escolher a pasta).
 Stdlib pura.
 """
 
+import copy
 import json
 import os
 import shutil
@@ -134,8 +135,8 @@ def achar_bambu_studio(config, registro=_bambu_no_registro):
     return {"exe": None, "versao": None, "origem": None}
 
 
-def diagnosticar(config, testar=testar_mcp, achar=achar_bambu_studio):
-    fusion = testar(config["fusion"]["url_mcp"])
+def diagnosticar(config, testar=None, achar=achar_bambu_studio):
+    fusion = (testar or testar_mcp)(config["fusion"]["url_mcp"])
     fusion["instrucao"] = INSTRUCOES[fusion["estado"]]
     bambu = achar(config)
     pasta = config["pasta_saida"]
@@ -153,7 +154,12 @@ def diagnosticar(config, testar=testar_mcp, achar=achar_bambu_studio):
 
 
 def main():
-    cfg.imprimir_json(diagnosticar(cfg.carregar()))
+    # Config ilegível vira um item do diagnóstico, que segue com os padrões.
+    try:
+        config, erro = cfg.carregar(), None
+    except ValueError as falha:
+        config, erro = copy.deepcopy(cfg.PADRAO), str(falha)
+    cfg.imprimir_json({"config": {"erro": erro}, **diagnosticar(config)})
     return 0
 
 

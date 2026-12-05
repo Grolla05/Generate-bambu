@@ -202,7 +202,11 @@ def main(argv=None):
     parser.add_argument("--documento", help="nome do documento no modelador, para o registro")
     args = parser.parse_args(argv)
 
-    config = cfg.carregar()
+    try:
+        config = cfg.carregar()
+    except ValueError as erro:
+        cfg.imprimir_json({"erro": str(erro)})
+        return 2
     bambu = diagnostico.achar_bambu_studio(config)
     if not bambu["exe"]:
         cfg.imprimir_json({"erro": bambu.get("erro") or "Bambu Studio não encontrado."})

@@ -122,7 +122,11 @@ def main(argv=None):
     parser.add_argument("--tipo", choices=("preciso", "organico", "qualquer"), required=True)
     args = parser.parse_args(argv)
 
-    config = cfg.carregar()
+    try:
+        config = cfg.carregar()
+    except ValueError as erro:
+        cfg.imprimir_json({"erro": str(erro)})
+        return 2
     fusion, blender = achar_fusion(), achar_blender(config)
     conectado = diagnostico.testar_mcp(config["fusion"]["url_mcp"])["estado"] == "respondendo"
     cfg.imprimir_json({
