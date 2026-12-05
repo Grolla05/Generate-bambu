@@ -9,6 +9,7 @@ import re
 import sys
 from pathlib import Path
 
+import pytest
 import yaml
 
 RAIZ = Path(__file__).resolve().parent.parent
@@ -17,6 +18,14 @@ SKILL = RAIZ / "skills" / "generate-bambu"
 
 sys.path.insert(0, str(SKILL / "helpers"))
 sys.path.insert(0, str(SKILL / "scripts"))
+
+import config  # noqa: E402  (precisa do sys.path acima)
+
+
+@pytest.fixture(autouse=True)
+def sem_cofre_do_sistema(monkeypatch):
+    """Nenhum teste lê ou grava o Credential Manager real, mesmo com `keyring` instalado."""
+    monkeypatch.setattr(config, "keyring", None)
 
 
 def ler_frontmatter():

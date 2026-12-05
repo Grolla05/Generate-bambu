@@ -124,8 +124,10 @@ evita esse canal aberto.
 `scripts/status.py` só lê: progresso, erros e o que está no AMS. Precisa de
 `pip install -r scripts/requirements-lan.txt`, do IP e do serial em `impressora`, e
 do access code, que **o próprio usuário** grava com `python scripts/config.py
-codigo`, no terminal, para o código não passar pela conversa. Só rode com pedido do
-usuário.
+codigo`, no terminal, para o código não passar pela conversa. Com `keyring` instalado
+o código vai para o cofre do sistema (Credential Manager no Windows); sem ele, para
+`segredos.json`. `config.py mostrar` diz só a origem (`access_code_origem`), nunca o
+código. Só rode com pedido do usuário.
 
 **Enviar peça não existe nesta skill.** Na A1 em modo normal, comando de impressão
 por terceiros exige LAN Only e Developer Mode, que desligam nuvem e app Bambu Handy,

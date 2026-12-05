@@ -348,7 +348,7 @@ The configuration lives in `~/.generate-bambu/config.json`, outside the skill, b
 python skills/generate-bambu/scripts/config.py definir pasta_saida "D:/Print3D"
 ```
 
-The printer access code is only needed for `status.py`. Run `config.py codigo` yourself, in the terminal, so it never goes through the chat.
+The printer access code is only needed for `status.py`. Run `config.py codigo` yourself, in the terminal, so it never goes through the chat. With `pip install keyring` the code goes to the system credential store (Windows Credential Manager); without it, to `~/.generate-bambu/segredos.json`. `BAMBU_ACCESS_CODE` overrides both.
 
 | What | Default | Note |
 |---|---|---|
