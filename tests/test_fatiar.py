@@ -223,6 +223,20 @@ def test_avisa_versao_nao_testada(entrada, config, bambu):
     assert any("03.00.00.00" in a for a in r["avisos"])
 
 
+def test_versao_desconhecida_avisa_e_nao_finge_ser_a_testada(entrada, config, bambu):
+    bambu["versao"] = None
+
+    r = ft.processar(entrada, config, bambu, executar=executor())
+
+    assert any("desconhecida" in a and "02.08.03.66" in a for a in r["avisos"])
+
+
+def test_versao_testada_nao_avisa(entrada, config, bambu):
+    r = ft.processar(entrada, config, bambu, executar=executor())
+
+    assert not any("Bambu Studio" in a for a in r["avisos"])
+
+
 def test_recusa_peca_acima_do_limite_da_maquina(entrada, config, bambu):
     config["maquina"]["limite_mm"] = 20
 

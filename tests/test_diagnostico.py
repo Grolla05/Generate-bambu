@@ -1,7 +1,9 @@
 """Testa o diagnóstico do passo 0 contra um servidor HTTP local falso."""
 
 import json
+import re
 import socket
+import sys
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -112,6 +114,64 @@ def test_sem_bambu_studio(monkeypatch):
     monkeypatch.delenv("LOCALAPPDATA", raising=False)
 
     assert dg.achar_bambu_studio(_config(), registro=lambda: (None, None))["exe"] is None
+
+
+def test_versao_vem_do_exe_configurado(tmp_path):
+    exe = tmp_path / "bambu-studio.exe"
+    exe.touch()
+
+    r = dg.achar_bambu_studio(_config(exe=str(exe)), versao_de=lambda _: "02.09.01.70")
+
+    assert r == {"exe": str(exe), "versao": "02.09.01.70", "origem": "config"}
+
+
+def test_versao_vem_do_exe_no_path(tmp_path, monkeypatch):
+    exe = tmp_path / "bambu-studio.exe"
+    exe.touch()
+    monkeypatch.setattr(dg.shutil, "which", lambda _: str(exe))
+
+    r = dg.achar_bambu_studio(_config(), versao_de=lambda _: "02.09.01.70")
+
+    assert r == {"exe": str(exe), "versao": "02.09.01.70", "origem": "path"}
+
+
+def test_registro_sem_versao_le_o_exe(tmp_path, monkeypatch):
+    exe = tmp_path / "bambu-studio.exe"
+    exe.touch()
+    monkeypatch.setattr(dg.shutil, "which", lambda _: None)
+
+    r = dg.achar_bambu_studio(_config(), registro=lambda: (str(exe), None),
+                              versao_de=lambda _: "02.09.01.70")
+
+    assert r["versao"] == "02.09.01.70"
+
+
+def test_versao_de_arquivo_que_nao_e_exe(tmp_path):
+    falso = tmp_path / "bambu-studio.exe"
+    falso.write_bytes(b"nada")
+
+    assert dg.versao_do_exe(falso) is None
+    assert dg.versao_do_exe(tmp_path / "nao-existe.exe") is None
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="lê o recurso de versão do Windows")
+def test_versao_do_exe_real():
+    # python.exe: 3.12.x vira "03.12.<build>.<rev>", com o mesmo formato do Bambu Studio.
+    versao = dg.versao_do_exe(sys.executable)
+    maior, menor = sys.version_info[:2]
+    assert re.fullmatch(rf"{maior:02d}\.{menor:02d}\.\d{{2,}}\.\d{{2,}}", versao)
+
+
+@pytest.mark.parametrize("versao, testada", [("02.08.03.66", True), ("02.09.01.70", False),
+                                             (None, False)])
+def test_diagnostico_diz_se_a_versao_e_a_testada(tmp_path, monkeypatch, versao, testada):
+    monkeypatch.setenv("GENERATE_BAMBU_CONFIG", str(tmp_path / "config.json"))
+
+    r = dg.diagnosticar(_config(), testar=lambda _: {"estado": "porta_fechada", "detalhe": "x"},
+                        achar=lambda _: {"exe": "x", "versao": versao, "origem": "config"})
+
+    assert r["bambu_studio"]["versao_testada"] is testada
+    assert r["bambu_studio"]["testada_na"] == "02.08.03.66"
 
 
 def test_diagnostico_mostra_maquina_e_perfil(tmp_path, monkeypatch):
