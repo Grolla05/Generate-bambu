@@ -83,7 +83,7 @@ flowchart LR
 
 ### 🧱 Base parts
 
-For the most common requests the agent doesn't start from scratch: [`modelos/`](skills/generate-bambu/modelos/) has five scripts already run and validated in Fusion (keychain, coaster, sign with text, vase, box with lid). It changes only the parameter block at the top and runs the file.
+For the most common requests the agent doesn't start from scratch: [`modelos/`](skills/generate-bambu/modelos/) has five scripts already run and validated in Fusion (keychain, coaster, sign with text, vase, box with lid) and six new ones not yet run there (gear, phone stand, luggage tag, drawer organizer, card holder, table sign). It changes only the parameter block at the top and runs the file.
 
 ---
 

@@ -81,7 +81,7 @@ flowchart LR
 
 ### 🧱 Peças-base
 
-Para os pedidos mais comuns o agente não começa do zero: [`modelos/`](skills/generate-bambu/modelos/) tem cinco scripts já rodados e validados no Fusion (chaveiro, porta-copo, placa com texto, vaso, caixa com tampa). Ele muda só o bloco de parâmetros do topo e roda o arquivo.
+Para os pedidos mais comuns o agente não começa do zero: [`modelos/`](skills/generate-bambu/modelos/) tem cinco scripts já rodados e validados no Fusion (chaveiro, porta-copo, placa com texto, vaso, caixa com tampa) e seis novos ainda por rodar lá (engrenagem, suporte de celular, tag de mala, organizador de gaveta, porta-cartão, plaquinha de mesa). Ele muda só o bloco de parâmetros do topo e roda o arquivo.
 
 ---
 

@@ -194,7 +194,7 @@ def diagnosticar(config, testar=None, achar=achar_bambu_studio):
         "pasta_saida": {"caminho": pasta, "existe": bool(pasta) and Path(pasta).is_dir()},
         "perfil": cfg.perfil(),
         "maquina": config["maquina"],
-        "impressao_testada": modelo == cfg.MAQUINA_TESTADA,
+        "impressao_testada": bool(cfg.MAQUINAS.get(modelo, {}).get("impressao_testada")),
         "fatiar_por_cli": bool(bambu["exe"]),
     }
 
