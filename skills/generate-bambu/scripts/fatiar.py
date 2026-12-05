@@ -21,6 +21,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "helpers"))
@@ -117,6 +118,28 @@ def _rgb(cor):
     return bambu_3mf.normalizar_hex(cor) if cor else "#CCCCCC"
 
 
+def _mover_fatiado(arquivo, destino, nome, avisos):
+    """Tira o fatiado da pasta temporária antes que ela seja apagada.
+
+    Se o anterior estiver travado (outro programa, antivírus, OneDrive), grava ao lado
+    com nome datado em vez de perder minutos de fatiamento.
+    """
+    final = destino / f"{nome}.gcode.3mf"
+    try:
+        shutil.move(str(arquivo), str(final))
+        return final
+    except OSError as erro:
+        alternativo = destino / f"{nome} {datetime.now():%Y%m%d-%H%M%S}.gcode.3mf"
+        try:
+            shutil.move(str(arquivo), str(alternativo))
+        except OSError as erro_alt:
+            raise ErroFatiamento(
+                f"Não foi possível gravar o fatiado em {destino}: {erro}; {erro_alt}"
+            ) from erro_alt
+        avisos.append(f"{final.name} estava travado ({erro}); gravado como {alternativo.name}")
+        return alternativo
+
+
 def processar(entrada, config, bambu, *, executar=subprocess.run):
     """Do .3mf da skill ao fatiado conferido. Devolve o relatório."""
     entrada = Path(entrada)
@@ -164,8 +187,7 @@ def processar(entrada, config, bambu, *, executar=subprocess.run):
             resumo = bambu_3mf.ler_3mf(arquivo)
             medidas = _dimensoes(resultado)
             conferir(resumo, medidas, esperado, float(configuracao["layer_height"]), slots)
-            final = destino / f"{entrada.stem}.gcode.3mf"
-            shutil.move(str(arquivo), str(final))
+            final = _mover_fatiado(arquivo, destino, entrada.stem, avisos)
             return {
                 "arquivo": str(final),
                 "tempo_s": resumo.tempo_estimado_s,
@@ -228,7 +250,10 @@ def main(argv=None):
     except OSError as erro:
         relatorio["avisos"].append(f"Registro local não gravado: {erro}")
     if args.abrir:
-        abrir_no_bambu(bambu["exe"], relatorio["arquivo"])
+        try:
+            abrir_no_bambu(bambu["exe"], relatorio["arquivo"])
+        except OSError as erro:
+            relatorio["avisos"].append(f"Não abri no Bambu Studio: {erro}")
     cfg.imprimir_json(relatorio)
     return 0
 

@@ -3,6 +3,7 @@
 import json
 import subprocess
 import zipfile
+from pathlib import Path
 
 import bambu_3mf
 import config as cfg
@@ -260,6 +261,57 @@ def test_main_entrada_invalida(tmp_path, monkeypatch, bambu):
     monkeypatch.setattr(ft.diagnostico, "achar_bambu_studio", lambda _: bambu)
 
     assert ft.main([str(tmp_path / "nao-existe.3mf")]) == 2
+
+
+def test_move_travado_grava_com_nome_alternativo(entrada, config, bambu, monkeypatch):
+    mover = ft.shutil.move
+    chamadas = []
+
+    def move_travado(origem, destino):
+        chamadas.append(destino)
+        if len(chamadas) == 1:
+            raise PermissionError("arquivo em uso")
+        return mover(origem, destino)
+
+    monkeypatch.setattr(ft.shutil, "move", move_travado)
+
+    r = ft.processar(entrada, config, bambu, executar=executor())
+
+    arquivo = Path(r["arquivo"])
+    assert arquivo.exists()
+    assert arquivo.name != "chaveiro.gcode.3mf"
+    assert arquivo.name.startswith("chaveiro ") and arquivo.name.endswith(".gcode.3mf")
+    assert any("travado" in a and "arquivo em uso" in a and arquivo.name in a
+               for a in r["avisos"])
+
+
+def test_move_sempre_travado_e_erro(entrada, config, bambu, monkeypatch):
+    def move_travado(origem, destino):
+        raise PermissionError("arquivo em uso")
+
+    monkeypatch.setattr(ft.shutil, "move", move_travado)
+
+    with pytest.raises(ft.ErroFatiamento, match="arquivo em uso"):
+        ft.processar(entrada, config, bambu, executar=executor())
+
+
+def test_main_abrir_falhando_ainda_imprime_relatorio(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("GENERATE_BAMBU_CONFIG", str(tmp_path / "c.json"))
+    monkeypatch.setattr(ft.diagnostico, "achar_bambu_studio",
+                        lambda _: {"exe": "x.exe", "versao": None, "origem": "config"})
+    monkeypatch.setattr(ft, "processar", lambda *_: {"arquivo": "a.gcode.3mf", "avisos": []})
+    monkeypatch.setattr(ft.registro, "anotar", lambda *_, **__: {"id": "A01"})
+
+    def popen_quebrado(*_, **__):
+        raise OSError("exe sumiu")
+
+    monkeypatch.setattr(ft.subprocess, "Popen", popen_quebrado)
+
+    assert ft.main([str(tmp_path / "chaveiro.3mf"), "--abrir"]) == 0
+
+    saida = json.loads(capsys.readouterr().out)
+    assert saida["arquivo"] == "a.gcode.3mf"
+    assert any("Não abri no Bambu Studio" in a and "exe sumiu" in a for a in saida["avisos"])
 
 
 def test_config_projeto_tem_um_valor_por_filamento(perfis_bbl, config):
