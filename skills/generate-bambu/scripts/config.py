@@ -72,6 +72,9 @@ PADRAO = {
         "mesa": "Textured PEI Plate",
     },
     "impressora": {"host": None, "serial": None},
+    # Fatiador: bambu (padrão), orca, prusa ou cura. Ver scripts/slicers/__init__.py.
+    "slicer": {"nome": "bambu", "exe": None, "perfis": [], "definicao": None,
+               "ajustes": {}, "camada_mm": 0.12},
     "modelador": {"preferido": None, "blender_exe": None},
     "registro": {"prefixo_id": "A", "nota": None, "secao": None},
 }
