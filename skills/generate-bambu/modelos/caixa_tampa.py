@@ -3,12 +3,17 @@
 slot1 = caixa (extrusão + shell aberto em cima), slot2 = tampa (placa + aba que
 entra na caixa com `folga`). A tampa sai deitada, com a aba para cima: vire-a
 depois de impressa. Mude só o bloco de parâmetros e rode o arquivo inteiro com
-fusion_mcp_execute (featureType "script"). Cantos retos de propósito: com fillet
-na caixa, a aba precisaria do mesmo raio interno menos a folga.
+fusion_mcp_execute (featureType "script"), com HELPERS apontando para a pasta
+helpers/ da skill. Cantos retos de propósito: com fillet na caixa, a aba
+precisaria do mesmo raio interno menos a folga.
 """
+import importlib
+import json
+import os
+import sys
+
 import adsk.core
 import adsk.fusion
-import json
 
 # --- parâmetros (mm) --------------------------------------------------------
 COMPRIMENTO = 80.0     # externo
@@ -24,23 +29,42 @@ COR_CAIXA = '#34495e'
 COR_TAMPA = '#e67e22'
 # ----------------------------------------------------------------------------
 
+HELPERS = r'<pasta da skill>/helpers'   # o agente troca pela pasta real da skill
 CAMADA = 0.12
 NB = adsk.fusion.FeatureOperations.NewBodyFeatureOperation
 JOIN = adsk.fusion.FeatureOperations.JoinFeatureOperation
 
 
-def cm(mm):
-    return mm / 10.0
+def carregar_kit():
+    """Importa helpers/fusion_kit.py da skill, sempre recarregado.
+
+    Rodando o arquivo de dentro da skill, acha a pasta sozinho; colado no
+    fusion_mcp_execute, precisa de HELPERS com a pasta helpers/ real.
+    """
+    pasta = HELPERS
+    if pasta.startswith('<'):
+        try:
+            pasta = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir, 'helpers')
+        except NameError:
+            pasta = ''
+    pasta = os.path.normpath(pasta) if pasta else ''
+    if not pasta or not os.path.isfile(os.path.join(pasta, 'fusion_kit.py')):
+        raise RuntimeError(f'fusion_kit.py não encontrado em {pasta!r}: '
+                           'ponha em HELPERS a pasta helpers/ da skill')
+    if pasta not in sys.path:
+        sys.path.insert(0, pasta)
+    import fusion_kit
+    return importlib.reload(fusion_kit)
 
 
 def run(context):
-    app = adsk.core.Application.get()
-    app.documents.add(adsk.core.DocumentTypes.FusionDesignDocumentType)
-    des = adsk.fusion.Design.cast(app.activeProduct)
-    des.designType = adsk.fusion.DesignTypes.ParametricDesignType
-    des.fusionUnitsManager.distanceDisplayUnits = \
-        adsk.fusion.DistanceUnits.MillimeterDistanceUnits
-    root = des.rootComponent
+    parede = PAREDE_CAMADAS * CAMADA
+    if ABA_CAMADAS * CAMADA >= ALTURA_CAMADAS * CAMADA - parede:
+        raise RuntimeError('a aba é mais alta que o vão interno da caixa')
+
+    kit = carregar_kit()
+    cm = kit.cm
+    app, des, root = kit.documento_novo()
     VI = adsk.core.ValueInput
     P = adsk.core.Point3D.create
     ext = root.features.extrudeFeatures
@@ -52,25 +76,6 @@ def run(context):
     up.add('tampa', VI.createByString(f'{TAMPA_CAMADAS} * camada'), 'mm', 'placa da tampa')
     up.add('aba', VI.createByString(f'{ABA_CAMADAS} * camada'), 'mm', 'aba de encaixe')
     up.add('folga', VI.createByString(f'{FOLGA} mm'), 'mm', 'encaixe')
-
-    lib = app.materialLibraries.itemByName('Fusion Appearance Library')
-    modelo = lib.appearances.itemByName('Paint - Enamel Glossy (Yellow)')
-
-    def colorir(body, hexcor):
-        nome = 'cor_' + hexcor.lower()
-        a = des.appearances.itemByName(nome)
-        if not a:
-            a = des.appearances.addByCopy(modelo, nome)
-            r, g, b = (int(hexcor[i:i + 2], 16) for i in (1, 3, 5))
-            for p in a.appearanceProperties:
-                if isinstance(p, adsk.core.ColorProperty) and \
-                   p.id in ('opaque_albedo', 'generic_diffuse'):
-                    p.value = adsk.core.Color.create(r, g, b, 255)
-        body.appearance = a
-
-    parede = PAREDE_CAMADAS * CAMADA
-    if ABA_CAMADAS * CAMADA >= ALTURA_CAMADAS * CAMADA - parede:
-        raise RuntimeError('a aba é mais alta que o vão interno da caixa')
 
     # caixa: bloco cheio, depois shell tirando a face de cima
     sk = root.sketches.add(root.xYConstructionPlane)
@@ -84,7 +89,7 @@ def run(context):
     si = root.features.shellFeatures.createInput(faces, False)
     si.insideThickness = VI.createByString('parede')
     root.features.shellFeatures.add(si)
-    colorir(caixa, COR_CAIXA)
+    kit.colorir(caixa, COR_CAIXA)
 
     # tampa, ao lado da caixa em x
     cx = COMPRIMENTO + VAO
@@ -97,20 +102,16 @@ def run(context):
     # aba: anel retangular por dentro da parede da caixa, menos a folga
     meia_c = COMPRIMENTO / 2 - parede - FOLGA
     meia_l = LARGURA / 2 - parede - FOLGA
-    pi = root.constructionPlanes.createInput()
-    pi.setByOffset(root.xYConstructionPlane, VI.createByString('tampa'))
-    plano = root.constructionPlanes.add(pi)
-    sk3 = root.sketches.add(plano)
+    sk3 = root.sketches.add(kit.plano_em(root, 'tampa'))
     R = sk3.sketchCurves.sketchLines.addCenterPointRectangle
     R(P(cm(cx), 0, 0), P(cm(cx + meia_c), cm(meia_l), 0))
     R(P(cm(cx), 0, 0), P(cm(cx + meia_c - ABA_PAREDE), cm(meia_l - ABA_PAREDE), 0))
-    anel = min((sk3.profiles.item(i) for i in range(sk3.profiles.count)),
-               key=lambda p: p.areaProperties().area)
+    anel = kit.perfil_por_area(sk3, maior=False)
     ai = ext.createInput(anel, JOIN)
     ai.setDistanceExtent(False, VI.createByString('aba'))
     ai.participantBodies = [tampa]
     ext.add(ai)
-    colorir(tampa, COR_TAMPA)
+    kit.colorir(tampa, COR_TAMPA)
 
     app.activeViewport.fit()
     print(json.dumps(dict(peca='caixa_tampa',

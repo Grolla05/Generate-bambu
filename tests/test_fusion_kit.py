@@ -1,0 +1,61 @@
+"""Partes de `helpers/fusion_kit.py` que rodam fora do Fusion.
+
+As funções que usam `adsk` só rodam no Fusion; aqui ficam as puras e a garantia
+de que o módulo importa sem o Fusion (os testes e o `reload` dependem disso).
+"""
+
+import ast
+
+import fusion_kit as kit
+import pytest
+from conftest import SKILL
+
+FONTE = (SKILL / "helpers" / "fusion_kit.py").read_text(encoding="utf-8")
+
+
+def test_importa_fora_do_fusion():
+    assert kit.adsk is None
+    assert kit.CAMADA == 0.12
+
+
+def test_cm_converte_milimetro():
+    assert kit.cm(25) == 2.5
+    assert kit.cm(0.12) == pytest.approx(0.012)
+
+
+@pytest.mark.parametrize(("hexcor", "rgb"), [
+    ("#1f4e9c", (31, 78, 156)),
+    ("#FFFFFF", (255, 255, 255)),
+    ("#000000", (0, 0, 0)),
+])
+def test_hex_para_rgb(hexcor, rgb):
+    assert kit.hex_para_rgb(hexcor) == rgb
+
+
+@pytest.mark.parametrize("ruim", ["1f4e9c", "#1f4e9", "#1f4e9cz", "#ggg000", None, 0x1F4E9C])
+def test_hex_para_rgb_recusa_fora_do_padrao(ruim):
+    with pytest.raises(ValueError):
+        kit.hex_para_rgb(ruim)
+
+
+def test_nome_da_cor_segue_o_contrato():
+    import agrupar_3mf as ag
+
+    nome = kit.nome_da_cor("#E8B647")
+    assert nome == "cor_#e8b647"
+    assert ag.RE_COR.match(nome)
+
+
+def test_so_usa_stdlib_e_adsk():
+    raizes = {
+        apelido.name.split(".")[0]
+        for no in ast.walk(ast.parse(FONTE))
+        if isinstance(no, (ast.Import, ast.ImportFrom))
+        for apelido in (no.names if isinstance(no, ast.Import) else [ast.alias(no.module or "")])
+    }
+    assert raizes <= {"adsk", "re"}, raizes
+
+
+def test_nao_exporta_nem_salva():
+    for proibido in ("exportManager", "saveAs", ".save(", "sendToPrintUtility"):
+        assert proibido not in FONTE

@@ -310,6 +310,7 @@ Generate-bambu/
 │       ├── modelos/                # peças-base testadas no Fusion, parâmetros no topo
 │       ├── helpers/
 │       │   ├── agrupar_3mf.py      # agrupa o 3MF em um objeto por slot
+│       │   ├── fusion_kit.py       # funções do Fusion comuns às peças-base
 │       │   └── blender_3mf.py      # roda no Blender: valida e exporta
 │       └── scripts/
 │           ├── config.py           # configuração local e access code
