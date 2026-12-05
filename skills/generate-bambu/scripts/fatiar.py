@@ -17,10 +17,12 @@ Validado no Bambu Studio 02.08.03.66. O CLI grava `result.json` (`return_code`,
 
 import argparse
 import json
+import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import zipfile
 from datetime import datetime
 from pathlib import Path
 
@@ -29,6 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "helpers"))
 import bambu_3mf  # noqa: E402
 import config as cfg  # noqa: E402
 import diagnostico  # noqa: E402
+import miniatura  # noqa: E402
 import perfis  # noqa: E402
 import projeto_bambu  # noqa: E402
 import registro  # noqa: E402
@@ -140,6 +143,35 @@ def _mover_fatiado(arquivo, destino, nome, avisos):
         return alternativo
 
 
+def garantir_miniatura(fatiado, slots, avisos):
+    """Põe a miniatura no fatiado se o CLI não a regravou, e salva o PNG ao lado.
+
+    Devolve o caminho do PNG (para a nota do registro) ou None se não deu.
+    """
+    fatiado = Path(fatiado)
+    try:
+        imagens = miniatura.arquivos(slots)
+        with zipfile.ZipFile(fatiado) as z:
+            faltam = {k: v for k, v in imagens.items() if k not in z.namelist()}
+        if faltam:
+            temporario = fatiado.with_name(fatiado.name + ".tmp")
+            try:
+                with zipfile.ZipFile(fatiado) as velho,                         zipfile.ZipFile(temporario, "w", zipfile.ZIP_DEFLATED) as novo:
+                    for item in velho.infolist():
+                        novo.writestr(item, velho.read(item.filename))
+                    for caminho, dados in faltam.items():
+                        novo.writestr(caminho, dados)
+                os.replace(temporario, fatiado)
+            finally:
+                temporario.unlink(missing_ok=True)
+        png = fatiado.with_name(fatiado.name.removesuffix(".gcode.3mf") + ".png")
+        png.write_bytes(imagens["Metadata/plate_1.png"])
+        return str(png)
+    except (OSError, ValueError, zipfile.BadZipFile) as erro:
+        avisos.append(f"Miniatura não gravada: {erro}")
+        return None
+
+
 def processar(entrada, config, bambu, *, executar=subprocess.run):
     """Do .3mf da skill ao fatiado conferido. Devolve o relatório."""
     entrada = Path(entrada)
@@ -193,6 +225,7 @@ def processar(entrada, config, bambu, *, executar=subprocess.run):
             medidas = _dimensoes(resultado)
             conferir(resumo, medidas, esperado, float(configuracao["layer_height"]), slots)
             final = _mover_fatiado(arquivo, destino, entrada.stem, avisos)
+            png = garantir_miniatura(final, slots, avisos)
             return {
                 "arquivo": str(final),
                 "tempo_s": resumo.tempo_estimado_s,
@@ -205,6 +238,7 @@ def processar(entrada, config, bambu, *, executar=subprocess.run):
                     for s, f in zip(slots, resumo.filamentos, strict=True)
                 ],
                 "avisos": avisos + list(resumo.avisos),
+                "miniatura": png,
             }
     if ultimo_erro:
         raise ErroFatiamento(
