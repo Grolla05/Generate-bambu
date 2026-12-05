@@ -191,12 +191,18 @@ def credenciais(config, codigo):
 
 
 def ler(host, serial, codigo, *, acompanhar=None, timeout=TIMEOUT_S, espera_ams=ESPERA_AMS_S,
-        fabrica=_paho):
+        fabrica=_paho, parar=None):
     """Conecta, pede o estado e devolve. Com `acompanhar`, chama-o a cada mudança de fase.
 
     O estado fica pronto com o `gcode_state`. Se o `ams` não veio junto, espera mais
     `espera_ams` por ele: impressora sem AMS nunca manda o bloco.
+
+    Com `acompanhar`, só volta quando `parar` (um `threading.Event`; se None, cria um) é
+    setado ou com Ctrl+C. A espera é em pedaços de 1 s: no Windows uma espera sem timeout
+    não deixa o KeyboardInterrupt passar, e a conexão ficaria aberta.
     """
+    if parar is None:
+        parar = threading.Event()
     acumulador = Acumulador()
     pronto, recusado = threading.Event(), {}
     fase_vista = {}
@@ -263,7 +269,8 @@ def ler(host, serial, codigo, *, acompanhar=None, timeout=TIMEOUT_S, espera_ams=
         if recusado:
             raise ErroStatus(f"A impressora recusou a conexão: {recusado['motivo']}")
         if acompanhar:
-            threading.Event().wait()  # até Ctrl+C
+            while not parar.wait(1):  # até `parar` ou Ctrl+C
+                pass
         with trava:
             return acumulador.estado()
     finally:

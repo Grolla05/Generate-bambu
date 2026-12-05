@@ -228,14 +228,20 @@ def test_acompanhar_avisa_a_fase_sem_ams():
         fases.append(estado)
         avisou.set()
 
-    # --acompanhar não retorna sozinho: roda numa thread que morre com o teste.
-    threading.Thread(target=st.ler, daemon=True, args=("192.0.2.1", "S", "x"), kwargs={
-        "acompanhar": acompanhar, "espera_ams": 0.05,
+    parar = threading.Event()
+    linha = threading.Thread(target=st.ler, daemon=True, args=("192.0.2.1", "S", "x"), kwargs={
+        "acompanhar": acompanhar, "espera_ams": 0.05, "parar": parar,
         "fabrica": lambda: ClienteFalso(carga=PUSHALL_SEM_AMS),
-    }).start()
+    })
+    linha.start()
 
-    assert avisou.wait(2)
-    assert [(f["fase"], f["ams"]) for f in fases] == [("IDLE", False)]
+    try:
+        assert avisou.wait(2)
+        assert [(f["fase"], f["ams"]) for f in fases] == [("IDLE", False)]
+    finally:
+        parar.set()
+        linha.join(3)
+    assert not linha.is_alive()
 
 
 def test_conferir_sem_ams_da_um_aviso_so():
@@ -243,3 +249,55 @@ def test_conferir_sem_ams_da_um_aviso_so():
              {"slot": 2, "material": "PLA", "cor": "#1A73E8"}]
 
     assert st.conferir_ams([], slots) == ["sem AMS: confira o carretel externo à mão"]
+
+
+class ClienteQueAnotaOFim(ClienteFalso):
+    """Anota se o `finally` de `ler` desligou o loop e a conexão."""
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.parou = self.desconectou = 0
+
+    def loop_stop(self):
+        self.parou += 1
+
+    def disconnect(self):
+        self.desconectou += 1
+
+
+def test_acompanhar_para_quando_parar_e_setado():
+    cliente, fases = ClienteQueAnotaOFim(), []
+    parar = threading.Event()
+    threading.Timer(0.1, parar.set).start()
+    inicio = time.monotonic()
+
+    r = st.ler("192.0.2.1", "S", "x", acompanhar=fases.append, parar=parar,
+               fabrica=lambda: cliente)
+
+    assert time.monotonic() - inicio < 3
+    assert r["fase"] == "IDLE" and len(r["bandejas"]) == 4
+    assert [f["fase"] for f in fases] == ["IDLE"]
+    assert (cliente.parou, cliente.desconectou) == (1, 1)
+
+
+def test_ctrl_c_no_acompanhar_fecha_a_conexao():
+    class Interrompido:
+        """Imita o Ctrl+C chegando entre duas esperas de 1 s."""
+
+        def __init__(self):
+            self.chamadas = 0
+
+        def wait(self, _timeout=None):
+            self.chamadas += 1
+            if self.chamadas >= 2:
+                raise KeyboardInterrupt
+            return False
+
+    cliente, parar = ClienteQueAnotaOFim(), Interrompido()
+
+    with pytest.raises(KeyboardInterrupt):
+        st.ler("192.0.2.1", "S", "x", acompanhar=lambda _e: None, parar=parar,
+               fabrica=lambda: cliente)
+
+    assert parar.chamadas == 2
+    assert (cliente.parou, cliente.desconectou) == (1, 1)
