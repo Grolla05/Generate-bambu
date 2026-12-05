@@ -9,6 +9,7 @@ código: no cofre do sistema (Credential Manager do Windows) quando a biblioteca
     python config.py mostrar
     python config.py definir bambu_studio.exe "D:/Bambu Studio/bambu-studio.exe"
     python config.py maquina "A1 mini"
+    python config.py definir maquina.mesa_mm 220 --forcar   # só para máquina personalizada
     python config.py codigo        # rode você mesmo: pede o access code sem ecoar
 
 O contexto de quem usa (negócio, licenças, onde registrar) fica em perfil.md, na mesma
@@ -141,8 +142,25 @@ def carregar(caminho=None):
     return config
 
 
-def definir(chave, valor, caminho=None):
-    """Grava uma chave pontuada (`bambu_studio.exe`), recusando o que não existe no padrão."""
+def _chave_de_maquina(chave):
+    grupo, _, final = chave.partition(".")
+    return grupo == "maquina" or (grupo == "bambu_studio" and final in ("impressora", "processo"))
+
+
+def definir(chave, valor, caminho=None, *, forcar=False):
+    """Grava uma chave pontuada (`bambu_studio.exe`), recusando o que não existe no padrão.
+
+    Mesa, limites e perfis de impressora/processo andam juntos: trocar um só fatiaria na
+    mesa errada. Essas chaves só mudam por `escolher_maquina`, ou com `forcar` para uma
+    máquina personalizada, que então deixa de se passar pelo preset.
+    """
+    if chave == "versao":
+        raise ValueError("versao é interna da skill e não se define à mão")
+    if _chave_de_maquina(chave) and not forcar:
+        raise ValueError(
+            f"{chave} muda junto com a mesa e os perfis: use `config.py maquina <nome>` "
+            f"({', '.join(MAQUINAS)}), ou `definir --forcar` para máquina personalizada"
+        )
     caminho = caminho or caminho_config()
     config = carregar(caminho)
     alvo, modelo = config, PADRAO
@@ -159,6 +177,8 @@ def definir(chave, valor, caminho=None):
         except (TypeError, ValueError) as erro:
             raise ValueError(f"{chave} precisa ser número: {valor}") from erro
     alvo[final] = valor
+    if _chave_de_maquina(chave) and chave != "maquina.modelo":
+        config["maquina"]["modelo"] = "personalizada"
     _gravar(caminho, config)
     return config
 
@@ -293,13 +313,15 @@ def main(argv=None):
     p_definir = comandos.add_parser("definir")
     p_definir.add_argument("chave")
     p_definir.add_argument("valor")
+    p_definir.add_argument("--forcar", action="store_true",
+                           help="libera mesa, limites e perfis para máquina personalizada")
     p_maquina = comandos.add_parser("maquina")
     p_maquina.add_argument("nome")
     args = parser.parse_args(argv)
 
     try:
         if args.comando == "definir":
-            definir(args.chave, args.valor)
+            definir(args.chave, args.valor, forcar=args.forcar)
         elif args.comando == "maquina":
             escolher_maquina(args.nome)
     except ValueError as erro:

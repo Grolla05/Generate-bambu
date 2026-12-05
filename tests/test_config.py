@@ -57,14 +57,68 @@ def test_definir_recusa_chave_desconhecida(tmp_path, chave):
 def test_definir_converte_numero(tmp_path):
     arquivo = tmp_path / "config.json"
 
-    cfg.definir("maquina.slots", "2", arquivo)
+    cfg.definir("maquina.slots", "2", arquivo, forcar=True)
 
     assert cfg.carregar(arquivo)["maquina"]["slots"] == 2
 
 
 def test_definir_recusa_texto_em_campo_numerico(tmp_path):
     with pytest.raises(ValueError, match="número"):
-        cfg.definir("maquina.slots", "muitos", tmp_path / "config.json")
+        cfg.definir("maquina.slots", "muitos", tmp_path / "config.json", forcar=True)
+
+
+@pytest.mark.parametrize("chave", [
+    "maquina.mesa_mm", "maquina.limite_mm", "maquina.slots", "maquina.modelo",
+    "bambu_studio.impressora", "bambu_studio.processo",
+])
+def test_definir_recusa_chave_de_maquina_sem_forcar(tmp_path, chave):
+    arquivo = tmp_path / "config.json"
+
+    with pytest.raises(ValueError, match="config.py maquina"):
+        cfg.definir(chave, "180", arquivo)
+
+    assert not arquivo.exists()
+
+
+def test_definir_forcado_marca_maquina_personalizada(tmp_path):
+    arquivo = tmp_path / "config.json"
+
+    cfg.definir("maquina.mesa_mm", "220", arquivo, forcar=True)
+
+    maquina = cfg.carregar(arquivo)["maquina"]
+    assert maquina["mesa_mm"] == 220
+    assert maquina["modelo"] == "personalizada"
+
+
+def test_definir_forcado_aceita_nome_da_maquina(tmp_path):
+    arquivo = tmp_path / "config.json"
+    cfg.definir("bambu_studio.processo", "0.20mm Standard @BBL A1", arquivo, forcar=True)
+
+    cfg.definir("maquina.modelo", "Minha A1", arquivo, forcar=True)
+
+    assert cfg.carregar(arquivo)["maquina"]["modelo"] == "Minha A1"
+
+
+@pytest.mark.parametrize("chave", ["bambu_studio.filamento_padrao", "bambu_studio.mesa"])
+def test_definir_filamento_e_mesa_continuam_livres(tmp_path, chave):
+    arquivo = tmp_path / "config.json"
+
+    cfg.definir(chave, "x", arquivo)
+
+    assert cfg.carregar(arquivo)["maquina"]["modelo"] == "A1"
+
+
+def test_definir_recusa_versao(tmp_path):
+    with pytest.raises(ValueError, match="interna"):
+        cfg.definir("versao", "2", tmp_path / "config.json", forcar=True)
+
+
+def test_cli_definir_maquina_sem_forcar_sai_com_2(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("GENERATE_BAMBU_CONFIG", str(tmp_path / "config.json"))
+
+    assert cfg.main(["definir", "maquina.mesa_mm", "180"]) == 2
+    assert "config.py maquina" in capsys.readouterr().err
+    assert cfg.main(["definir", "maquina.mesa_mm", "180", "--forcar"]) == 0
 
 
 @pytest.mark.parametrize("nome", list(cfg.MAQUINAS))

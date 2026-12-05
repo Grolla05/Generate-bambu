@@ -356,7 +356,7 @@ O access code da impressora só é necessário para `status.py`. Rode `config.py
 | Perfis do Bambu Studio | A1, `0.12mm Fine`, PLA Basic | Seção `bambu_studio` |
 | Modelador | escolhido peça a peça | `modelador.preferido` desempata |
 | Projeto no Fusion | `generate-bambu` | Chave `fusion.projeto`; criado automaticamente se não existir |
-| Impressora | A1 | `config.py maquina "A1 mini"` ou `"P1S"` grava limites e perfis juntos; essas duas foram conferidas só até o fatiamento |
+| Impressora | A1 | `config.py maquina "A1 mini"` ou `"P1S"` grava limites e perfis juntos; essas duas foram conferidas só até o fatiamento. `definir` recusa `maquina.*` e os perfis de impressora e processo; `--forcar` libera para máquina personalizada |
 | Altura de camada | `0,12 mm` | Parâmetro `camada` no início do design |
 | Perfil | sem perfil | `~/.generate-bambu/perfil.md`, com o seu contexto. Modelo em [`perfil.example.md`](skills/generate-bambu/perfil.example.md) |
 
