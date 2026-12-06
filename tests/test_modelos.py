@@ -130,6 +130,34 @@ def test_modelo_so_chama_o_que_o_kit_tem(arquivo):
     assert chamadas <= set(dir(fusion_kit)), chamadas - set(dir(fusion_kit))
 
 
+@pytest.mark.parametrize("arquivo", ARQUIVOS, ids=lambda a: a.name)
+def test_chamadas_ao_kit_batem_com_a_assinatura(arquivo):
+    """Mudou a assinatura no kit, todo modelo que chama tem de acompanhar."""
+    import inspect
+
+    import fusion_kit
+
+    for no in ast.walk(ast.parse(_codigo(arquivo))):
+        if not (isinstance(no, ast.Call) and isinstance(no.func, ast.Attribute)
+                and isinstance(no.func.value, ast.Name) and no.func.value.id == "kit"):
+            continue
+        assinatura = inspect.signature(getattr(fusion_kit, no.func.attr))
+        try:
+            assinatura.bind(*no.args, **{k.arg: None for k in no.keywords})
+        except TypeError as erro:
+            pytest.fail(f"linha {no.lineno}: kit.{no.func.attr}(...) {erro}")
+
+
+@pytest.mark.parametrize("arquivo", ARQUIVOS, ids=lambda a: a.name)
+def test_texto_que_cabe_devolve_dict(arquivo):
+    """`kit.texto_que_cabe()` devolve um dict: desempacotar em tupla quebra no Fusion."""
+    for no in ast.walk(ast.parse(_codigo(arquivo))):
+        if (isinstance(no, ast.Assign) and isinstance(no.targets[0], ast.Tuple)
+                and isinstance(no.value, ast.Call)
+                and getattr(no.value.func, "attr", None) == "texto_que_cabe"):
+            pytest.fail(f"linha {no.lineno}: resultado de texto_que_cabe desempacotado")
+
+
 def test_readme_lista_exatamente_os_modelos():
     citados = set(re.findall(r"^\| `(\w+\.py)` \|", LEIA, re.MULTILINE))
     assert citados == {a.name for a in ARQUIVOS}

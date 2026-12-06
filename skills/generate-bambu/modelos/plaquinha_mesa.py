@@ -28,6 +28,7 @@ FOLGA = 0.2            # por lado, encaixe justo (fdm-a1.md)
 VAO = 8.0              # distância entre a placa e os pés na mesa
 FONTE = 'Arial Black'
 TEXTO_MIN_MM = 8.0
+TEXTO_PROP_MAX = 0.6     # letra <= 60% da altura livre
 COR_PLACA = '#ffffff'
 COR_TEXTO = '#b8860b'
 # ----------------------------------------------------------------------------
@@ -91,12 +92,13 @@ def run(context):
     kit.colorir(placa, COR_PLACA)
 
     sk2 = root.sketches.add(kit.plano_em(root, 'base'))
-    txt, alt = kit.texto_que_cabe(sk2, TEXTO, -LARGURA / 2 + MARGEM, LARGURA / 2 - MARGEM,
-                                  ALTURA - 2 * MARGEM, FONTE)
+    area = (-LARGURA / 2 + MARGEM, -ALTURA / 2 + MARGEM, LARGURA / 2 - MARGEM, ALTURA / 2 - MARGEM)
+    texto = kit.texto_que_cabe(sk2, TEXTO, area, FONTE, TEXTO_PROP_MAX)
+    alt = texto['altura_mm']
     if alt < TEXTO_MIN_MM:
         raise RuntimeError(f'texto a {alt:.1f} mm fica abaixo de {TEXTO_MIN_MM} mm: '
                            'encurte o texto ou aumente LARGURA')
-    letras = ext.addSimple(txt, VI.createByString('relevo'), NB)
+    letras = ext.addSimple(texto['texto'], VI.createByString('relevo'), NB)
     for i in range(letras.bodies.count):
         b = letras.bodies.item(i)
         b.name = f'slot2_texto_{i + 1}'
@@ -122,6 +124,7 @@ def run(context):
 
     app.activeViewport.fit()
     print(json.dumps(dict(peca='plaquinha_mesa', texto_mm=round(alt, 2),
+                          bbox_texto_mm=texto['bbox_mm'], folga_texto_mm=texto['folga_mm'],
                           rasgo_mm=round(rasgo, 2),
                           total_mm=[LARGURA, round(ALTURA + VAO + PE[1], 2),
                                     round(PE_CAMADAS * CAMADA, 2)],

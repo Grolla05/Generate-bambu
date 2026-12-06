@@ -130,8 +130,9 @@ def texto_que_cabe(sk, texto, area, fonte, prop_max=PROP_TEXTO):
     Começa com a letra em `prop_max` da altura livre e encolhe até a bounding box
     caber nos DOIS eixos (acento e descendente contam). Depois desloca o texto
     pela diferença entre o centro da bounding box e o centro da área, para ficar
-    centrado no olho, e não pela linha de base da fonte. A caixa do
-    `setAsMultiLine` não limita nada: tudo é medido na bounding box.
+    centrado no olho, e não pela linha de base da fonte. Sempre uma linha só: a
+    caixa do `setAsMultiLine` é larga para o Fusion não quebrar no espaço, e não
+    limita nada; tudo é medido na bounding box.
 
     Devolve dict(texto, altura_mm, bbox_mm, folga_mm): `altura_mm` é a altura
     nominal da fonte; `folga_mm` é a menor sobra até a borda da área (>= 0).
@@ -142,10 +143,13 @@ def texto_que_cabe(sk, texto, area, fonte, prop_max=PROP_TEXTO):
     cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
 
     def criar(alt, dx=0.0, dy=0.0):
+        # caixa larga de propósito: estreita, o Fusion quebra a linha no espaço
+        # ("Maria Clara" vira duas linhas) e o tamanho passa a depender da quebra
+        meia_l = max(livre_l, 2 * alt * len(texto)) / 2
         meia_a = max(livre_a, 1.5 * alt) / 2
         ti = sk.sketchTexts.createInput2(texto, cm(alt))
-        ti.setAsMultiLine(P(cm(x0 + dx), cm(cy + dy - meia_a), 0),
-                          P(cm(x1 + dx), cm(cy + dy + meia_a), 0),
+        ti.setAsMultiLine(P(cm(cx + dx - meia_l), cm(cy + dy - meia_a), 0),
+                          P(cm(cx + dx + meia_l), cm(cy + dy + meia_a), 0),
                           adsk.core.HorizontalAlignments.CenterHorizontalAlignment,
                           adsk.core.VerticalAlignments.MiddleVerticalAlignment, 0)
         ti.fontName = fonte
