@@ -295,6 +295,10 @@ SLOTS = 4
 CURVA = False
 RE_SLOT = r'^slot(0|[1-9]\d*)_.+$'
 RE_COR = r'^(?:cor|bubble)_(#[0-9a-f]{6})$'
+# apoio e base: os mesmos limites de helpers/agrupar_3mf.py (o teste cobra)
+APOIO_AVISO = 0.95
+APOIO_ERRO = 0.5
+BASE_MIN_MM = 15.0
 
 def run(context):
     app = adsk.core.Application.get()
@@ -376,6 +380,80 @@ def run(context):
                   for r in des.analyzeInterference(des.createInterferenceInput(colecao))]
     if interf:
         erros.append(f'volumes sobrepostos: {interf}')
+    # apoio: o fundo de cada corpo acima da mesa precisa estar sobre outro corpo. Uma
+    # cópia temporária desce uma camada; a fatia dela entre z0 - camada e z0 - camada/2
+    # (a primeira meia camada do corpo, já descida) cruza com os corpos de baixo:
+    # volume ÷ (camada/2) = área apoiada. Não mexe no design.
+    def fundo(b, z):   # faces planas viradas para baixo (normal -z) em z = z
+        area, caixa = 0.0, None
+        for f in b.faces:
+            fb = f.boundingBox
+            if abs(fb.minPoint.z - z) > 1e-5 or abs(fb.maxPoint.z - z) > 1e-5:
+                continue
+            ok, n = f.evaluator.getNormalAtPoint(f.pointOnFace)
+            if ok and n.z < -0.999:
+                area += f.area
+                xy = [fb.minPoint.x, fb.minPoint.y, fb.maxPoint.x, fb.maxPoint.y]
+                caixa = xy if caixa is None else [min(caixa[0], xy[0]), min(caixa[1], xy[1]),
+                                                  max(caixa[2], xy[2]), max(caixa[3], xy[3])]
+        return area, caixa
+    apoio, mesa = {}, min((b.boundingBox.minPoint.z for b in corpos), default=0)
+    tbm = adsk.fusion.TemporaryBRepManager.get() if cam else None
+    for b in corpos if cam else []:
+        bb = b.boundingBox
+        z0 = bb.minPoint.z
+        if z0 - mesa < cam / 2:
+            apoio[b.name] = 100
+            continue
+        area, _ = fundo(b, z0)
+        if area <= 0:
+            continue
+        fatia = tbm.copy(b)
+        desce = adsk.core.Matrix3D.create()
+        desce.translation = adsk.core.Vector3D.create(0, 0, -cam)
+        tbm.transform(fatia, desce)
+        lx, ly = bb.maxPoint.x - bb.minPoint.x + 0.2, bb.maxPoint.y - bb.minPoint.y + 0.2
+        meio = adsk.core.Point3D.create((bb.minPoint.x + bb.maxPoint.x) / 2,
+                                        (bb.minPoint.y + bb.maxPoint.y) / 2, z0 - 1.25 * cam)
+        caixa = tbm.createBox(adsk.core.OrientedBoundingBox3D.create(
+            meio, adsk.core.Vector3D.create(1, 0, 0), adsk.core.Vector3D.create(0, 1, 0),
+            lx, ly, 1.5 * cam))
+        inter = adsk.fusion.BooleanTypes.IntersectionBooleanType
+        tbm.booleanOperation(fatia, caixa, inter)
+        volume = 0.0
+        for o in corpos:
+            ob = o.boundingBox
+            if o is b or ob.maxPoint.z <= z0 - cam + 1e-6 or ob.minPoint.z >= z0 - cam / 2                     or ob.maxPoint.x <= bb.minPoint.x + 1e-6 or bb.maxPoint.x <= ob.minPoint.x + 1e-6                     or ob.maxPoint.y <= bb.minPoint.y + 1e-6 or bb.maxPoint.y <= ob.minPoint.y + 1e-6:
+                continue
+            comum = tbm.copy(fatia)
+            if tbm.booleanOperation(comum, tbm.copy(o), inter):
+                volume += comum.volume
+        fracao = min(1.0, volume / (cam / 2) / area)
+        apoio[b.name] = round(100 * fracao)
+        if fracao < APOIO_AVISO:
+            (erros if fracao < APOIO_ERRO else avisos).append(
+                f'{b.name}: {100 * (1 - fracao):.0f}% do fundo sem apoio a '
+                f'{(z0 - mesa) * 10:.2f} mm da mesa — imprime no ar')
+    # base: área que adere à mesa (faces de baixo em z mínimo, de todos os corpos; cor
+    # embutida rente à mesa, F2, soma junto com a base)
+    base_area, base_caixa = 0.0, None
+    for b in corpos:
+        if abs(b.boundingBox.minPoint.z - mesa) < 1e-6:
+            area, cx = fundo(b, mesa)
+            base_area += area
+            if cx:
+                base_caixa = cx if base_caixa is None else [
+                    min(base_caixa[0], cx[0]), min(base_caixa[1], cx[1]),
+                    max(base_caixa[2], cx[2]), max(base_caixa[3], cx[3])]
+    lados = [round((base_caixa[2] - base_caixa[0]) * 10, 2),
+             round((base_caixa[3] - base_caixa[1]) * 10, 2)] if base_caixa else [0.0, 0.0]
+    base = dict(area_mm2=round(base_area * 100, 2), lados_mm=lados)
+    if corpos and min(lados) <= 0:
+        avisos.append('a peça toca a mesa só num ponto ou numa aresta — descola; aplaine a '
+                      'base (no Blender, aplainar_base) ou apoie num disco')
+    elif corpos and min(lados) < BASE_MIN_MM:
+        avisos.append(f'base de {lados[0]:.0f} × {lados[1]:.0f} mm ({base["area_mm2"]:.0f} mm²)'
+                      ' — use brim')
     # peças separadas de slots diferentes na mesma altura: troca de cor por região
     # em cada camada comum, a troca mais cara (fdm-a1.md)
     def slot_de(b):
@@ -455,6 +533,7 @@ def run(context):
                          'anterior termina (quadro/brasão em camadas, relevo por cima)')
     print(json.dumps(dict(ok=not erros, erros=erros, avisos=avisos, corpos=out,
                           total_mm=tudo, n_slots=len(cores), interferencias=interf,
+                          apoio=apoio, base=base,
                           trocas_por_regiao=trocas, camadas=len(por_camada),
                           camadas_multicor=multicor, trocas_estimadas=trocas_est,
                           faixas_z={f'slot{s}': [[round(z0 * 10, 3), round(z1 * 10, 3)]
@@ -471,6 +550,22 @@ interferência; volume sobreposto conta, e é defeito: cor misturada na mesma re
 Peças que não se tocam, de slots diferentes, na mesma faixa de altura (caixa e tampa
 lado a lado em duas cores) viram aviso `troca por região em N camadas`: diga o custo
 no 1e e sugira a mesma cor ou duas placas.
+
+Apoio: corpo que começa acima da mesa precisa estar **sobre outro corpo**. O script
+copia cada um (`TemporaryBRepManager`, nada entra no design), desce a cópia uma camada,
+corta a primeira meia camada dela e cruza com os corpos de baixo: volume ÷ meia camada é
+a área apoiada, comparada com as faces planas de baixo (normal −Z) do corpo. `apoio`
+traz o % por corpo (100 para quem está na mesa). Abaixo de 95% vira aviso
+`slot2_texto_3: N% do fundo sem apoio a 3.00 mm da mesa — imprime no ar`; abaixo de 50%,
+erro: letra que passou da borda, relevo deslocado depois de mudar parâmetro. Limites e
+texto são os de `helpers/agrupar_3mf.py` (`APOIO_AVISO`, `APOIO_ERRO`), que o
+`scripts/validar.py` usa no 3MF; o teste cobra que são iguais.
+
+Base: `base` traz a área das faces de baixo no z mínimo, somando todos os corpos
+(`area_mm2`) e a caixa dela (`lados_mm`). Lado menor que 15 mm (`BASE_MIN_MM`) vira
+aviso `base de X × Y mm (N mm²) — use brim`; peça que toca a mesa num ponto ou numa
+aresta também. Cor embutida rente à mesa (face na mesa, F2) soma com a base e não
+gera aviso.
 
 Bandas de cor: `faixas_z` traz, por slot, as faixas de altura em mm (corpos do mesmo
 slot que se emendam viram uma faixa só); `camadas_multicor` conta as camadas com mais

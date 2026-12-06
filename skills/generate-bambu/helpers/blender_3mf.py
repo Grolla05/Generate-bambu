@@ -15,8 +15,9 @@ from pathlib import Path
 try:
     import bmesh
     import bpy
+    from mathutils import Matrix
 except ImportError:  # fora do Blender só as contas puras funcionam (testes)
-    bmesh = bpy = None
+    bmesh = bpy = Matrix = None
 
 _HELPERS = Path(__file__).resolve().parent
 sys.path.insert(0, str(_HELPERS.parent / "scripts"))
@@ -25,11 +26,14 @@ sys.path.insert(0, str(_HELPERS))
 import config  # noqa: E402
 from agrupar_3mf import (  # noqa: E402
     BASE_MIN_MM,
+    CAMADA_MM,
     PREFIXO_COR,
     RE_COR,
     RE_SLOT,
+    area_do_fundo,
     contato_mesa,
     montar_3mf,
+    problema_apoio,
     problemas_da_base,
 )
 
@@ -128,8 +132,102 @@ def _volume_comum(a, b):
         bpy.data.meshes.remove(malha)
 
 
+def _remover(objeto):
+    malha = objeto.data
+    bpy.data.objects.remove(objeto)
+    bpy.data.meshes.remove(malha)
+
+
+def _caixa_em_mm(verts):
+    return ([min(v[i] for v in verts) for i in range(3)],
+            [max(v[i] for v in verts) for i in range(3)])
+
+
+def _area_apoiada(objeto, outros, verts, camada=CAMADA_MM):
+    """Área (mm²) do fundo de `objeto` que está sobre os `outros`.
+
+    Uma cópia desce uma camada; a fatia dela entre z0 - camada e z0 - camada/2 (a
+    primeira meia camada do corpo, já descida) cruza com cada um de baixo em
+    _volume_comum(): volume ÷ (camada/2) = área apoiada. Meia camada evita face
+    coplanar com o topo de quem apoia. `verts` é a malha do objeto em mm.
+    """
+    if not outros:
+        return 0.0
+    escala = bpy.context.scene.unit_settings.scale_length * 1000   # mm por unidade
+    (x0, y0, z0), (x1, y1, _) = _caixa_em_mm(verts)
+    grafo = bpy.context.evaluated_depsgraph_get()
+    copia = bpy.data.objects.new("_apoio", bpy.data.meshes.new_from_object(
+        objeto.evaluated_get(grafo)))
+    copia[_CORTADOR] = True
+    copia.matrix_world = Matrix.Translation((0, 0, -camada / escala)) @ objeto.matrix_world
+    malha = bpy.data.meshes.new("_apoio_faixa")
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1)
+    bmesh.ops.scale(bm, vec=((x1 - x0 + 2) / escala, (y1 - y0 + 2) / escala,
+                             1.5 * camada / escala), verts=bm.verts)
+    bmesh.ops.translate(bm, vec=((x0 + x1) / 2 / escala, (y0 + y1) / 2 / escala,
+                                 (z0 - 1.25 * camada) / escala), verts=bm.verts)
+    bm.to_mesh(malha)
+    bm.free()
+    faixa = bpy.data.objects.new("_apoio_faixa", malha)
+    faixa[_CORTADOR] = True
+    for o in (copia, faixa):
+        bpy.context.collection.objects.link(o)
+    modificador = copia.modifiers.new("faixa", "BOOLEAN")
+    modificador.operation = "INTERSECT"
+    modificador.object = faixa
+    bpy.context.view_layer.update()
+    grafo = bpy.context.evaluated_depsgraph_get()
+    fatia = bpy.data.objects.new("_apoio_fatia", bpy.data.meshes.new_from_object(
+        copia.evaluated_get(grafo)))
+    fatia[_CORTADOR] = True
+    fatia.matrix_world = copia.matrix_world
+    bpy.context.collection.objects.link(fatia)
+    _remover(copia)
+    _remover(faixa)
+    bpy.context.view_layer.update()
+    try:
+        return sum(_volume_comum(fatia, o) for o in outros) / (camada / 2)
+    finally:
+        _remover(fatia)
+
+
+def _apoio(objetos, malhas, camada=CAMADA_MM):
+    """{nome: % do fundo apoiado} e a lista de problema_apoio() dos que ficam abaixo."""
+    caixas = {nome: _caixa_em_mm(vs) for nome, (vs, _) in malhas.items() if vs}
+    if not caixas:
+        return {}, []
+    mesa = min(mn[2] for mn, _ in caixas.values())
+    apoio, problemas = {}, []
+    for o in objetos:
+        vs, ts = malhas[o.name]
+        if o.name not in caixas:
+            continue
+        z0, fundo = area_do_fundo(vs, ts)
+        if z0 - mesa < camada / 2:
+            apoio[o.name] = 100
+            continue
+        if fundo <= 0:
+            continue
+        (ax0, ay0, _), (ax1, ay1, _) = caixas[o.name]
+        embaixo = [b for b in objetos if b is not o and b.name in caixas
+                   and caixas[b.name][1][2] > z0 - camada + 1e-6
+                   and caixas[b.name][0][2] < z0 - camada / 2
+                   and caixas[b.name][1][0] > ax0 + 1e-6 and ax1 > caixas[b.name][0][0] + 1e-6
+                   and caixas[b.name][1][1] > ay0 + 1e-6 and ay1 > caixas[b.name][0][1] + 1e-6]
+        fracao = min(1.0, _area_apoiada(o, embaixo, vs, camada) / fundo)
+        apoio[o.name] = round(100 * fracao)
+        item = problema_apoio(o.name.split("_")[0], o.name, fracao, z0 - mesa)
+        if item:
+            problemas.append(item)
+    return apoio, problemas
+
+
 def validar(max_slots=None, limite_mm=None):
     """Mesmas perguntas do passo 1c. Devolve dict com `ok` e as listas `erros` e `avisos`.
+
+    `apoio` diz, por objeto, quanto % do fundo está sobre outro objeto ou na mesa
+    (abaixo de 95% é aviso; abaixo de 50%, erro); `base`, a área que adere à mesa.
 
     Sem argumentos, limite e slots vêm da máquina configurada; config ilegível cai nos
     limites da A1 e o motivo entra em `avisos`, sem reprovar a peça.
@@ -159,6 +257,9 @@ def validar(max_slots=None, limite_mm=None):
     pontos = [v for vs, _ in malhas.values() for v in vs]
     base = contato_mesa([(None, nome, vs, ts) for nome, (vs, ts) in malhas.items()])
     avisos += [p["msg"] for p in problemas_da_base(base)]
+    apoio, sem_apoio = _apoio(objetos, malhas)
+    for p in sem_apoio:
+        (erros if p["nivel"] == "erro" else avisos).append(p["msg"])
     total = [0.0, 0.0, 0.0]
     if pontos:
         total = [round(max(p[i] for p in pontos) - min(p[i] for p in pontos), 2) for i in range(3)]
@@ -176,7 +277,7 @@ def validar(max_slots=None, limite_mm=None):
         erros.append(f"cores sobrepostas: {interferencias}")
     return {"ok": not erros, "erros": erros, "avisos": avisos, "corpos": corpos,
             "total_mm": total, "n_slots": len(slots), "interferencias": interferencias,
-            "base": base}
+            "base": base, "apoio": apoio}
 
 
 def slots_da_cena(max_slots=None):

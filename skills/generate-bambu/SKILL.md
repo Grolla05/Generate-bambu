@@ -202,7 +202,10 @@ Contrato de corpos — é dele que o resto do fluxo depende:
 prefixo `slotN_`; alturas em múltiplos de camada; peça inteira dentro do limite da
 máquina; slots dentro de `maquina.slots`, com uma cor por slot; **nenhuma
 interferência** entre corpos;
-nenhuma cor padrão do Fusion. Qualquer item em `erros` é defeito de geometria, não
+nenhuma cor padrão do Fusion; todo corpo acima da mesa **apoiado** em outro (`apoio`,
+% do fundo por corpo: abaixo de 95% aviso, abaixo de 50% erro — letra que passou da
+borda, relevo deslocado); base que adere à mesa com pelo menos 15 mm de lado (`base`,
+aviso). Qualquer item em `erros` é defeito de geometria, não
 opinião — conserte antes de mostrar. Ele também conta as **bandas de cor**:
 `camadas_multicor` (camadas com mais de uma cor) e `trocas_estimadas`, com
 `sugestoes` de rearranjo. Troca por altura é barata, por região é cara
