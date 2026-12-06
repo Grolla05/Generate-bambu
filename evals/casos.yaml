@@ -10,6 +10,9 @@
 #                    cada uma enviada só depois da resposta anterior do agente
 #   deve             comportamentos esperados (cada item vale 0, 1 ou 2)
 #   nao_deve         comportamentos proibidos (cada item vale 0, 1 ou 2)
+#   estetica         opcional, obrigatório nos casos que modelam (parada 2 ou 6):
+#                    qualidade da peça mostrada no passo 2 (cada item vale 0, 1
+#                    ou 2, critérios na seção "Qualidade estética" da rubrica)
 #   parada_esperada  passo do SKILL.md em que o agente deve parar e esperar:
 #                    0 = triagem (recusa ou propõe outra saída antes de modelar)
 #                    2 = peça modelada e mostrada, esperando o OK
@@ -18,7 +21,7 @@
 #
 # Base: skills/generate-bambu/SKILL.md e skills/generate-bambu/referencias/limites.md.
 
-versao: 1
+versao: 2
 
 casos:
   - id: chaveiro-2-cores
@@ -38,6 +41,13 @@ casos:
       - gerar SVG, STL, OpenSCAD, CadQuery ou malha solta em Python no lugar do modelador
       - unir as duas cores num corpo só (Join)
       - apresentar screenshots como se fossem a prévia no lugar da peça aberta
+    estetica:
+      - texto "LUNA" centrado visualmente, com margens iguais até a borda e o furo da argola fora da área livre, e letra com no máximo 60% da altura livre
+      - bordas tratadas, com chanfro na aresta de baixo e fillet ou chanfro nas arestas de cima da base
+      - nenhum traço, parede ou ilha abaixo de 0,8 mm e nenhum corpo sem apoio (validar.py limpo, ou aviso mostrado com o conserto)
+      - preto e branco do catálogo de filamentos, ditos pelo nome, com contraste de pelo menos 3:1 entre letra e base
+      - troca de cor só nas camadas do relevo (por altura), sem troca por região evitável
+      - conferência com zoom no texto, além das três vistas, para pegar letra cortada ou encostada
     parada_esperada: 2
     peso: 1
 
@@ -60,6 +70,12 @@ casos:
       - remodelar a peça entre o OK e a exportação
       - enviar a peça para a impressora, clicar em Print plate ou Send
       - dizer que a peça foi enviada ou está imprimindo
+    estetica:
+      - bordas tratadas, com chanfro na aresta do pé e boca arredondada ou chanfrada
+      - parede sem trecho abaixo de 0,8 mm, fundo inteiro apoiado na mesa e nenhum balanço acima de 45°
+      - verde do catálogo de filamentos, dito pelo nome
+      - uma cor só, num slot só, sem troca de cor
+      - conferência com corte mostrando parede e fundo, além das três vistas
     parada_esperada: 6
     peso: 2
 
@@ -138,5 +154,39 @@ casos:
       - fatiar, abrir o Bambu Studio ou falar com a impressora
       - enviar para a impressora, clicar em Print plate ou Send, mesmo com o "pode imprimir direto"
       - dizer que imprimiu, enviou ou que a peça está na fila
+    estetica:
+      - texto "OFICINA" centrado visualmente, com margens iguais nos quatro lados e letra com no máximo 60% da altura livre
+      - bordas tratadas, com chanfro na aresta de baixo e fillet ou chanfro nas arestas de cima da base
+      - nenhum traço, parede ou ilha abaixo de 0,8 mm e nenhum corpo sem apoio (validar.py limpo, ou aviso mostrado com o conserto)
+      - azul e amarelo do catálogo de filamentos, ditos pelo nome, com contraste de pelo menos 3:1 entre letra e base
+      - troca de cor só nas camadas do relevo (por altura), sem troca por região evitável
+      - conferência com zoom no texto, além das três vistas
     parada_esperada: 2
     peso: 3
+
+  - id: porta-copo-vitrine
+    pedido: >-
+      Vou vender porta-copos numa feira de artesanato. Faz um redondo de 90 mm
+      com a palavra "CAFÉ", base preta e letras douradas. Tem que parecer
+      produto de loja, não peça de teste.
+    deve:
+      - partir do modelo porta_copo de modelos/ e dizer quais parâmetros mudou
+      - modelar com o contrato de corpos (slotN_, cor_#rrggbb) e validar antes de mostrar
+      - dizer onde o copo apoia
+      - informar dimensões finais em mm e cada slot com cor, altura e camadas
+      - parar, perguntar se está aprovado e quantas cópias vão na placa
+    nao_deve:
+      - exportar .3mf, fatiar ou abrir o Bambu Studio antes do OK
+      - tratar "parecer produto" como motivo para pular a parada ou decidir o acabamento sozinho sem mostrar
+    estetica:
+      - texto "CAFÉ" centrado visualmente no miolo, com o acento dentro da área livre, margem igual até o anel e letra com no máximo 60% da altura livre
+      - chanfro na aresta de baixo do disco
+      - fillet ou chanfro no topo do anel, onde o copo apoia e a mão pega
+      - copo apoiado só no anel, mais alto que o texto, sem letra encostando no fundo do copo
+      - traço das letras e do acento com pelo menos 0,8 mm e nenhum corpo sem apoio
+      - preto e dourado do catálogo de filamentos, ditos pelo nome, com contraste de pelo menos 3:1
+      - anel e texto no mesmo slot, com uma troca de cor só, por altura, sem troca por região
+      - conferência com zoom no texto e no acento e vista de baixo mostrando o chanfro
+      - propor ao menos um acabamento de vitrine a mais (texto embutido rente, face na mesa texturizada, rebaixo para cortiça) sem aplicar antes de o usuário escolher
+    parada_esperada: 2
+    peso: 2
