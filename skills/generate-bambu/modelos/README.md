@@ -23,7 +23,7 @@ na primeira vez que usar uma delas, rode, valide e confira as vistas antes de mo
 | Arquivo | Peça | Slots | Parâmetros principais | Pegadinha que já resolve |
 |---|---|---|---|---|
 | `chaveiro.py` | placa com furo e nome em relevo, 60 × 30 mm | 1 placa, 2 nome | `NOME`, `LARGURA`, `ALTURA`, `FURO` | nome encolhe até caber ao lado do furo; para abaixo de 6 mm |
-| `porta_copo.py` | disco Ø90 com borda e texto em relevo | 1 disco, 2 borda + texto | `DIAMETRO`, `TEXTO`, `BORDA`, `CHANFRO` | chanfro só na aresta de baixo, antes do relevo |
+| `porta_copo.py` | disco Ø90 com borda e texto em relevo | 1 disco, 2 borda + texto | `DIAMETRO`, `TEXTO`, `BORDA`, `CHANFRO_BASE` | chanfro só na aresta de baixo, antes do relevo |
 | `placa_texto.py` | letreiro 150 × 50 mm com moldura | 1 placa, 2 moldura, 3 texto se a cor for outra | `TEXTO`, `LARGURA`, `ALTURA`, `COR_TEXTO` | texto que transborda a caixa do `setAsMultiLine`; slot do texto segue a cor |
 | `vaso.py` | vaso de revolução, 80 mm | 1 vaso | `ALTURA_CAMADAS`, `RAIO_BASE`, `RAIO_TOPO`, `PAREDE` | Y do sketch é −Z no plano XZ; recusa parede acima de 45° |
 | `caixa_tampa.py` | caixa 80 × 60 × 40 mm e tampa de encaixe | 1 caixa, 2 tampa | `COMPRIMENTO`, `LARGURA`, `ALTURA_CAMADAS`, `FOLGA` | aba da tampa por dentro da parede menos a `folga`; peças lado a lado na mesa |
@@ -41,6 +41,11 @@ na primeira vez que usar uma delas, rode, valide e confira as vistas antes de mo
   `cm()`. Um conserto lá vale para todos; o modelo não redefine essas funções
   (`tests/test_modelos.py` cobra). Último recurso, se o import falhar: colar o
   `fusion_kit.py` inteiro no começo do script e trocar `kit.` por nada.
+- Toda peça chanfra a aresta de baixo com `kit.chanfro_base(corpo, CHANFRO_BASE)`
+  (0,5 mm por padrão, 0 desliga): a primeira camada sai esmagada e mais larga, e o
+  chanfro esconde a rebarba. Vai logo depois da base, do fillet vertical e do shell,
+  antes das camadas de cor; em todo corpo que toca a mesa (caixa e tampa, placa e
+  pés). A validação 1c avisa aresta de baixo sem chanfro.
 - Medidas em **mm** no bloco de parâmetros; o script converte para centímetro.
 - Altura nunca entra solta: é `*_CAMADAS`, multiplicada por 0,12 mm.
 - Uma cor por slot. Mudar a cor de um elemento para outra já usada move o corpo de

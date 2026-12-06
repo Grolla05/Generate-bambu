@@ -22,6 +22,7 @@ RAIO_TOPO = 40.0       # raio externo na boca
 PAREDE = 1.6           # espessura horizontal (4 linhas de 0,4)
 PISO_CAMADAS = 10      # 10 x 0,12 = 1,20 mm
 COR = '#c0392b'
+CHANFRO_BASE = 0.5     # aresta de baixo, contra o pé de elefante; 0 desliga
 # ----------------------------------------------------------------------------
 
 HELPERS = r'<pasta da skill>/helpers'   # o agente troca pela pasta real da skill
@@ -91,6 +92,7 @@ def run(context):
     ri.setAngleExtent(False, VI.createByString('360 deg'))
     vaso = rv.add(ri).bodies.item(0)
     vaso.name = 'slot1_vaso'
+    kit.chanfro_base(vaso, CHANFRO_BASE, piso)
     kit.colorir(vaso, COR)
 
     bb = vaso.boundingBox

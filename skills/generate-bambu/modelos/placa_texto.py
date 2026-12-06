@@ -30,6 +30,7 @@ TEXTO_PROP_MAX = 0.6     # letra <= 60% da altura livre
 COR_BASE = '#ffffff'
 COR_MOLDURA = '#222222'
 COR_TEXTO = '#222222'
+CHANFRO_BASE = 0.5     # aresta de baixo, contra o pé de elefante; 0 desliga
 # ----------------------------------------------------------------------------
 
 HELPERS = r'<pasta da skill>/helpers'   # o agente troca pela pasta real da skill
@@ -85,6 +86,7 @@ def run(context):
     retangulo_arredondado(sk, LARGURA / 2, ALTURA / 2, RAIO_CANTO)
     placa = ext.addSimple(sk.profiles.item(0), VI.createByString('base'), NB).bodies.item(0)
     placa.name = 'slot1_base'
+    kit.chanfro_base(placa, CHANFRO_BASE, BASE_CAMADAS * CAMADA)
     kit.colorir(placa, COR_BASE)
 
     plano = kit.plano_em(root, 'base')

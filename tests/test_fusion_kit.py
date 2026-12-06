@@ -90,3 +90,23 @@ def test_folgas_texto_por_lado():
 
 def test_proporcao_padrao_deixa_respiro():
     assert 0 < kit.PROP_TEXTO <= 0.6
+
+
+def test_chanfro_padrao_na_faixa_do_fdm():
+    assert 0.4 <= kit.CHANFRO_BASE <= 0.6
+    assert kit.checar_chanfro(kit.CHANFRO_BASE, 3.0) == kit.CHANFRO_BASE
+
+
+def test_chanfro_zero_desliga():
+    assert kit.checar_chanfro(0, 0.5) == 0
+
+
+@pytest.mark.parametrize("mm", [-0.1, 1.5])
+def test_chanfro_fora_da_faixa(mm):
+    with pytest.raises(ValueError):
+        kit.checar_chanfro(mm)
+
+
+def test_chanfro_nao_come_a_peca_fina():
+    with pytest.raises(ValueError):
+        kit.checar_chanfro(0.6, 1.0)

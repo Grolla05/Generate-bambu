@@ -27,6 +27,7 @@ FOLGA = 0.2            # encaixe justo; 0,3 para solto (fdm-a1.md)
 VAO = 10.0             # distância entre caixa e tampa na mesa
 COR_CAIXA = '#34495e'
 COR_TAMPA = '#e67e22'
+CHANFRO_BASE = 0.5     # aresta de baixo, contra o pé de elefante; 0 desliga
 # ----------------------------------------------------------------------------
 
 HELPERS = r'<pasta da skill>/helpers'   # o agente troca pela pasta real da skill
@@ -89,6 +90,8 @@ def run(context):
     si = root.features.shellFeatures.createInput(faces, False)
     si.insideThickness = VI.createByString('parede')
     root.features.shellFeatures.add(si)
+    # depois do shell: só o contorno de fora fica em z = 0
+    kit.chanfro_base(caixa, CHANFRO_BASE, parede)
     kit.colorir(caixa, COR_CAIXA)
 
     # tampa, ao lado da caixa em x
@@ -111,6 +114,8 @@ def run(context):
     ai.setDistanceExtent(False, VI.createByString('aba'))
     ai.participantBodies = [tampa]
     ext.add(ai)
+    # a face de baixo da tampa é a de cima depois de montada: a mais vista
+    kit.chanfro_base(tampa, CHANFRO_BASE, TAMPA_CAMADAS * CAMADA)
     kit.colorir(tampa, COR_TAMPA)
 
     app.activeViewport.fit()

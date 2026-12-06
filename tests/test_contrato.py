@@ -63,10 +63,22 @@ def _ponto(x, y, z):
     return Obj(x=x, y=y, z=z)
 
 
-def _corpo(nome, z0=0.0, z1=0.12, cor="cor_#112233", solido=True, x0=0.0):
+def _face(nz):
+    """Face com a normal de componente z `nz` (0 = parede vertical, ~0,7 = chanfro)."""
+    return Obj(pointOnFace=None, evaluator=Obj(getNormalAtPoint=lambda _: (True, Obj(z=nz))))
+
+
+def _aresta_na_mesa(nz_lado):
+    """Aresta em z = 0 entre o fundo (normal -z) e a face do lado."""
+    caixa = Obj(minPoint=_ponto(0, 0, 0), maxPoint=_ponto(1, 0, 0))
+    return Obj(boundingBox=caixa, faces=[_face(-1.0), _face(nz_lado)])
+
+
+def _corpo(nome, z0=0.0, z1=0.12, cor="cor_#112233", solido=True, x0=0.0, arestas=()):
     """Unidades da API: cm. Caixa de 1 × 1 cm."""
     return Obj(
         name=nome,
+        edges=list(arestas),
         isSolid=solido,
         volume=1.0,
         appearance=Obj(name=cor) if cor else None,
@@ -208,3 +220,16 @@ def test_validacao_recusa_volume_sobreposto():
 
 def test_validacao_recusa_design_vazio():
     assert _tem_erro(_validar([]), "sem corpos")
+
+
+def test_validacao_avisa_aresta_de_baixo_sem_chanfro():
+    resultado = _validar([_corpo("slot1_base", arestas=[_aresta_na_mesa(0.0)] * 4)])
+
+    assert resultado["ok"] is True
+    assert any("4 aresta(s) de baixo sem chanfro" in a for a in resultado["avisos"])
+
+
+def test_validacao_aceita_aresta_de_baixo_chanfrada():
+    resultado = _validar([_corpo("slot1_base", arestas=[_aresta_na_mesa(-0.707)] * 4)])
+
+    assert not any("chanfro" in a for a in resultado["avisos"])
