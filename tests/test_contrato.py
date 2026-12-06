@@ -233,3 +233,29 @@ def test_validacao_aceita_aresta_de_baixo_chanfrada():
     resultado = _validar([_corpo("slot1_base", arestas=[_aresta_na_mesa(-0.707)] * 4)])
 
     assert not any("chanfro" in a for a in resultado["avisos"])
+
+
+def test_validacao_avisa_troca_por_regiao_em_pecas_separadas():
+    resultado = _validar([
+        _corpo("slot1_caixa", z1=0.48),
+        _corpo("slot2_tampa", z1=0.24, cor="cor_#ffffff", x0=2),
+    ])
+
+    assert resultado["ok"] is True
+    assert resultado["trocas_por_regiao"] == {"slot1 x slot2": 20}
+    assert any("troca por região em 20 camadas" in a for a in resultado["avisos"])
+
+
+def test_validacao_nao_avisa_troca_com_um_slot_so():
+    resultado = _validar([_corpo("slot1_caixa", z1=0.48), _corpo("slot1_tampa", z1=0.24, x0=2)])
+
+    assert resultado["trocas_por_regiao"] == {}
+
+
+def test_validacao_nao_avisa_relevo_em_cima_da_base():
+    resultado = _validar([
+        _corpo("slot1_base", z1=0.3),
+        _corpo("slot2_texto_1", z0=0.3, z1=0.384, cor="cor_#ffffff"),
+    ])
+
+    assert resultado["trocas_por_regiao"] == {}
