@@ -20,6 +20,7 @@ grava um 3MF a partir de slots, venha a malha de onde vier.
 Imprimibilidade: imprimibilidade() procura o que o slicer não avisa (parede fina,
 corpo flutuando, balanço, base pequena, detalhe menor que a camada, slot minúsculo).
 Só avisa: o relatório traz a lista em "imprimibilidade", separada de "avisos".
+bandas_de_cor() conta as camadas com mais de uma cor e as trocas de filamento.
 
 Stdlib pura. Roda DENTRO do Fusion: cole este arquivo inteiro no começo do
 script do passo 3 e chame agrupar_por_slot(). Também roda fora do Fusion.
@@ -599,6 +600,49 @@ def imprimibilidade(slots, camada=CAMADA_MM):
                     f"{s['slot']}: {volume:.0f} mm³, menos que a purga de uma troca "
                     f"(~{VOLUME_PURGA_MM3:.0f} mm³) — junte com outro slot se a cor não importar"))
     return problemas
+
+
+def bandas_de_cor(slots, camada=CAMADA_MM):
+    """Faixas de z por slot, camadas com mais de uma cor e trocas mínimas de filamento.
+
+    A mesma conta da validação 1c do Fusion, feita na malha: o slot está numa altura
+    quando algum triângulo dele cruza essa altura. Vale para objeto com pedaços
+    soltos (Blender) e para 3MF já agrupado, onde a caixa do slot enganaria.
+    Devolve {camadas, camadas_multicor, trocas_estimadas, faixas_z}, z em mm.
+    """
+    faixas = {}
+    for s in slots:
+        vs, juntas = s["verts"], []
+        for z0, z1 in sorted((min(vs[i][2] for i in t), max(vs[i][2] for i in t))
+                             for t in s["tris"]):
+            if z1 - z0 < 1e-9:
+                continue
+            if juntas and z0 <= juntas[-1][1] + 1e-6:
+                juntas[-1][1] = max(juntas[-1][1], z1)
+            else:
+                juntas.append([z0, z1])
+        if juntas:
+            faixas[s["slot"]] = juntas
+    por_camada = []
+    if faixas:
+        z_base = min(f[0][0] for f in faixas.values())
+        n_cam = round((max(f[-1][1] for f in faixas.values()) - z_base) / camada)
+        por_camada = [{s for s, fx in faixas.items()
+                       if any(z0 < z_base + (k + 0.5) * camada < z1 for z0, z1 in fx)}
+                      for k in range(n_cam)]
+    custo = {None: 0}    # menor nº de trocas terminando em cada cor
+    for cs in por_camada:
+        if cs:
+            custo = {e: min(t + len(cs) - (c is None or c in cs) + (e == c and len(cs) > 1)
+                            for c, t in custo.items())
+                     for e in cs}
+    return {
+        "camadas": len(por_camada),
+        "camadas_multicor": sum(len(c) > 1 for c in por_camada),
+        "trocas_estimadas": min(custo.values()),
+        "faixas_z": {s: [[round(z0, 3), round(z1, 3)] for z0, z1 in fx]
+                     for s, fx in faixas.items()},
+    }
 
 
 def agrupar_por_slot(entrada, saida=None, aplicacao=APLICACAO, max_slots=MAX_SLOTS):
