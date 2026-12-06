@@ -151,6 +151,85 @@ def test_acabamento_nao_come_a_parede_fina():
         kit.checar_acabamento("fillet", 0.8, espessura_mm=1.56)
 
 
+def test_raio_de_canto_tira_a_parede_por_dentro():
+    """O shell herda o fillet de fora: o canto de dentro sai com raio - parede."""
+    assert kit.checar_raio_canto(4.0, 1.68, 60.0) == pytest.approx(2.32)
+
+
+def test_raio_de_canto_zero_desliga():
+    assert kit.checar_raio_canto(0, 1.68) == 0
+
+
+@pytest.mark.parametrize("raio", [1.0, 1.68])
+def test_raio_ate_a_parede_deixa_o_canto_de_dentro_vivo(raio):
+    with pytest.raises(ValueError, match="maior que a parede"):
+        kit.checar_raio_canto(raio, 1.68)
+
+
+@pytest.mark.parametrize("raio,lado", [(-1.0, None), (30.0, 60.0)])
+def test_raio_de_canto_fora_da_faixa(raio, lado):
+    with pytest.raises(ValueError):
+        kit.checar_raio_canto(raio, 1.68, lado)
+
+
+def test_raio_do_fundo_cabe_no_canto_de_dentro():
+    assert kit.checar_raio_fundo(1.5, 2.32) == 1.5
+    assert kit.checar_raio_fundo(1.5) == 1.5          # canto vivo: fundo sozinho
+    assert kit.checar_raio_fundo(0, 0.5) == 0
+
+
+@pytest.mark.parametrize("mm,dentro", [(2.32, 2.32), (2.5, 2.32)])
+def test_raio_do_fundo_maior_que_o_canto_para(mm, dentro):
+    """O fillet do fundo corre ao longo do arco de dentro: só cabe menor que ele."""
+    with pytest.raises(ValueError, match="não cabe no canto de dentro"):
+        kit.checar_raio_fundo(mm, dentro)
+
+
+@pytest.mark.parametrize("mm", [-0.5, kit.RAIO_FUNDO_MAX + 0.1])
+def test_raio_do_fundo_fora_da_faixa(mm):
+    with pytest.raises(ValueError):
+        kit.checar_raio_fundo(mm)
+
+
+@pytest.mark.parametrize(("camadas", "mm"), [(3, 0.36), (4, 0.48), (5, 0.6)])
+def test_embutido_de_3_a_5_camadas(camadas, mm):
+    assert kit.profundidade_embutido(camadas) == pytest.approx(mm)
+
+
+def test_embutido_padrao_na_faixa_da_issue():
+    assert kit.EMBUTIDO_MIN <= kit.EMBUTIDO_CAMADAS <= kit.EMBUTIDO_MAX
+    assert (kit.EMBUTIDO_MIN, kit.EMBUTIDO_MAX) == (3, 5)
+
+
+@pytest.mark.parametrize("camadas", [2, 6, 0, -4])
+def test_embutido_fora_de_3_a_5_camadas(camadas):
+    with pytest.raises(ValueError, match="fora de 3 a 5"):
+        kit.profundidade_embutido(camadas)
+
+
+@pytest.mark.parametrize("camadas", [4.0, 3.5, "4", True])
+def test_embutido_so_em_camadas_inteiras(camadas):
+    with pytest.raises(ValueError, match="inteiro"):
+        kit.profundidade_embutido(camadas)
+
+
+def test_embutido_deixa_piso_na_base():
+    assert kit.profundidade_embutido(5, espessura_mm=1.2) == pytest.approx(0.6)
+    with pytest.raises(ValueError, match="piso"):
+        kit.profundidade_embutido(5, espessura_mm=1.08)
+
+
+def test_estilo_cor_escolhe_embutido_ou_relevo():
+    assert kit.estilo_embutido("embutido") is True
+    assert kit.estilo_embutido("relevo") is False
+
+
+@pytest.mark.parametrize("ruim", ["gravado", "embutida", "", None])
+def test_estilo_cor_desconhecido(ruim):
+    with pytest.raises(ValueError, match="relevo, embutido"):
+        kit.estilo_embutido(ruim)
+
+
 def test_arial_de_6_mm_avisa_traco_fino():
     assert kit.traco_estimado("Arial", 6.0) == pytest.approx(0.54)
     assert "pode sumir" in kit.aviso_traco("Arial", 6.0)

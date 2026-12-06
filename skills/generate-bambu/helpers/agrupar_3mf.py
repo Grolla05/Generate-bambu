@@ -512,6 +512,60 @@ def _espessura(slot, nome, vs, ts, z0, z1):
     return problemas
 
 
+def contato_mesa(corpos, camada=CAMADA_MM):
+    """Área que adere à mesa: faces viradas para baixo a menos de meia camada do z mínimo.
+
+    `corpos` é uma lista de (slot, nome, verts, tris). Devolve {area_mm2, lados_mm,
+    altura_mm}; `lados_mm` é a caixa da área de contato em x e y. Peça que toca a mesa
+    num ponto ou numa aresta (esfera, toro, cone de ponta) dá área e lados zero.
+    """
+    zs = [v[2] for _, _, vs, _ in corpos for v in vs]
+    if not zs:
+        return {"area_mm2": 0.0, "lados_mm": [0.0, 0.0], "altura_mm": 0.0}
+    zmin, zmax = min(zs), max(zs)
+    seno = math.sin(math.radians(BALANCO_AVISO_GRAUS))
+    area, pts = 0.0, []
+    for _, _, vs, ts in corpos:
+        for a, b, c in ts:
+            p1, p2, p3 = vs[a], vs[b], vs[c]
+            if (p1[2] + p2[2] + p3[2]) / 3 - zmin >= camada / 2:
+                continue
+            n, area_tri = _normal_e_area(p1, p2, p3)
+            if n and n[2] < -seno:
+                area += area_tri
+                pts += [p1, p2, p3]
+    lados = [0.0, 0.0]
+    if pts:
+        lados = [max(p[i] for p in pts) - min(p[i] for p in pts) for i in (0, 1)]
+    return {"area_mm2": round(area, 2), "lados_mm": [round(v, 2) for v in lados],
+            "altura_mm": round(zmax - zmin, 2)}
+
+
+def problemas_da_base(contato):
+    """Avisos de base pequena e de peça que pode tombar, a partir de contato_mesa()."""
+    lado_x, lado_y = contato["lados_mm"]
+    menor, altura = min(lado_x, lado_y), contato["altura_mm"]
+    if altura <= 0:
+        return []
+    problemas = []
+    if menor <= 0:
+        problemas.append(_problema(
+            "base_pequena", "aviso", None, None,
+            "a peça toca a mesa só num ponto ou numa aresta — descola; aplaine a base"
+            " (no Blender, aplainar_base) ou apoie num disco"))
+    elif menor < BASE_MIN_MM:
+        problemas.append(_problema(
+            "base_pequena", "aviso", None, None,
+            f"base de {lado_x:.0f} × {lado_y:.0f} mm ({contato['area_mm2']:.0f} mm²)"
+            " — use brim"))
+    if menor > 0 and altura / menor > ESBELTEZ_MAX:
+        problemas.append(_problema(
+            "pode_tombar", "aviso", None, None,
+            f"{altura:.0f} mm de altura sobre base de {menor:.0f} mm — pode tombar;"
+            " use brim ou alargue a base"))
+    return problemas
+
+
 def imprimibilidade(slots, camada=CAMADA_MM):
     """Lista do que pode sair mal na impressão. Não bloqueia: o agente decide.
 
@@ -526,9 +580,8 @@ def imprimibilidade(slots, camada=CAMADA_MM):
     if not corpos:
         return []
     zmin = min(v[2] for _, _, vs, _ in corpos for v in vs)
-    zmax = max(v[2] for _, _, vs, _ in corpos for v in vs)
     tampos = _Tampos(corpos)
-    problemas, base_area, base_pts = [], 0.0, []
+    problemas = []
     seno_aviso = math.sin(math.radians(BALANCO_AVISO_GRAUS))
     seno_suporte = math.sin(math.radians(BALANCO_SUPORTE_GRAUS))
 
@@ -546,9 +599,7 @@ def imprimibilidade(slots, camada=CAMADA_MM):
             if not n or n[2] >= -seno_aviso:
                 continue
             zc = (p1[2] + p2[2] + p3[2]) / 3
-            if zc - zmin < camada / 2:
-                base_area += area
-                base_pts += [p1, p2, p3]
+            if zc - zmin < camada / 2:  # encosta na mesa: conta em contato_mesa()
                 continue
             horizontal = n[2] < -0.999
             if horizontal and abs(zc - z0) < _TOL_Z:
@@ -578,19 +629,7 @@ def imprimibilidade(slots, camada=CAMADA_MM):
                 f"{BALANCO_AVISO_GRAUS - 1:.0f}° da vertical — {dica}"))
         problemas += _espessura(slot, nome, vs, ts, z0, z1)
 
-    if base_pts:
-        lado_x = max(p[0] for p in base_pts) - min(p[0] for p in base_pts)
-        lado_y = max(p[1] for p in base_pts) - min(p[1] for p in base_pts)
-        menor = min(lado_x, lado_y)
-        if menor < BASE_MIN_MM:
-            problemas.append(_problema(
-                "base_pequena", "aviso", None, None,
-                f"base de {lado_x:.0f} × {lado_y:.0f} mm ({base_area:.0f} mm²) — use brim"))
-        if menor > 0 and (zmax - zmin) / menor > ESBELTEZ_MAX:
-            problemas.append(_problema(
-                "pode_tombar", "aviso", None, None,
-                f"{zmax - zmin:.0f} mm de altura sobre base de {menor:.0f} mm — pode tombar;"
-                " use brim ou alargue a base"))
+    problemas += problemas_da_base(contato_mesa(corpos, camada))
     if len(slots) > 1:
         for s in slots:
             volume = abs(_volume(s["verts"], s["tris"]))

@@ -144,3 +144,15 @@ def test_dedeira_funda_encosta_no_rebaixo(ct):
     ct.DEDEIRA, ct.TRAVA, ct.DEDEIRA_FUNDO = True, "snap", 3.5
     with pytest.raises(ValueError, match="rebaixo"):
         ct.medidas_tampa(fusion_kit)
+
+
+def test_ima_com_canto_arredondado_padrao(ct):
+    ct.TRAVA = "ima"
+    assert ct.RAIO_CANTO > 0
+    assert "ima" in ct.medidas_tampa(fusion_kit)
+
+
+def test_ima_recusa_canto_grande_demais(ct):
+    ct.TRAVA, ct.RAIO_CANTO = "ima", 8.0
+    with pytest.raises(ValueError, match="RAIO_CANTO"):
+        ct.medidas_tampa(fusion_kit)

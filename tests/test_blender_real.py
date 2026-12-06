@@ -134,7 +134,7 @@ def test_limite_vem_da_maquina_configurada(tmp_path, monkeypatch):
     monkeypatch.setenv("GENERATE_BAMBU_CONFIG", str(arquivo))
 
     r = rodar(tmp_path, """
-caixa("slot1_x", 0, 0, 0, "#e8b647", 200, 10, 2)
+caixa("slot1_x", 0, 0, 0, "#e8b647", 200, 20, 2)
 b.imprimir_json(b.validar())
 """)
 
@@ -259,3 +259,107 @@ b.imprimir_json({{"validacao": b.validar(), "medidas": m, "nomes": [o.name],
     assert faixas["branco"] == pytest.approx([0.8, 0.8], abs=0.01)
     assert faixas["cinza"] == pytest.approx([1.9, 1.9], abs=0.02)
     assert r["moldura"] == pytest.approx([3.0, 3.0], abs=0.01)
+
+
+def test_esfera_avisa_e_aplainar_base_resolve(tmp_path):
+    saida = tmp_path / "bola.3mf"
+    r = rodar(tmp_path, f"""
+bola = b.esfera("slot1_bola", 15, (0, 0, 15), "#e8b647")
+antes = b.validar()
+corte = b.aplainar_base(bola)
+depois = b.validar()
+b.imprimir_json({{"antes": antes, "corte": corte, "depois": depois,
+                 "exportado": b.exportar(r"{saida}")}})
+""")
+
+    antes, depois = r["antes"], r["depois"]
+    assert antes["ok"] and antes["base"]["area_mm2"] == 0
+    assert any("ponto" in a for a in antes["avisos"]), antes["avisos"]
+    assert 2.0 <= r["corte"] <= 2.6
+    assert depois["ok"] and depois["avisos"] == [], depois
+    assert min(depois["base"]["lados_mm"]) >= 15
+    assert list(depois["corpos"]) == ["slot1_bola"]  # o cortador fica fora
+    assert depois["total_mm"][2] == pytest.approx(30 - r["corte"], abs=0.01)
+    assert [o["slot"] for o in r["exportado"]["objetos"]] == ["slot1"]
+    assert r["exportado"]["tudo_fechado"]
+
+
+def test_primitivas_fecham_e_validam(tmp_path):
+    r = rodar(tmp_path, """
+import math
+pecas = {
+    "capsula": (lambda: b.capsula("slot1_c", 6, 30, (0, 0, 15), "#e8b647", 64, 16),
+                math.pi * 36 * 18 + 4 / 3 * math.pi * 216),
+    "cone": (lambda: b.cone_arredondado("slot1_c", 15, 8, 20, (0, 0, 10), "#e8b647", 0, 96),
+             math.pi * 20 / 3 * (225 + 120 + 64)),
+    "toro": (lambda: b.toro("slot1_c", 20, 5, (0, 0, 5), "#e8b647", 96, 32),
+             2 * math.pi ** 2 * 20 * 25),
+    "caixa": (lambda: b.caixa_arredondada("slot1_c", (30, 20, 10), (0, 0, 5), "#e8b647", 2), None),
+}
+saida = {}
+for nome, (criar, esperado) in pecas.items():
+    b.preparar_cena()
+    criar()
+    v = b.validar()
+    saida[nome] = {"v": v, "esperado": esperado}
+b.imprimir_json(saida)
+""")
+
+    for nome, item in r.items():
+        v = item["v"]
+        assert v["ok"], (nome, v["erros"])
+        assert v["corpos"]["slot1_c"]["fechada"], nome
+        if item["esperado"]:
+            assert v["corpos"]["slot1_c"]["volume_mm3"] == pytest.approx(item["esperado"],
+                                                                         rel=0.01), nome
+    assert r["caixa"]["v"]["total_mm"] == [30, 20, 10]
+    assert r["caixa"]["v"]["base"]["lados_mm"] == pytest.approx([26, 16], abs=0.01)  # bevel 2
+    assert 30 * 20 * 10 * 0.95 < r["caixa"]["v"]["corpos"]["slot1_c"]["volume_mm3"] < 6000
+    assert min(r["capsula"]["v"]["base"]["lados_mm"]) < 5  # a ponta redonda mal encosta
+    assert r["capsula"]["v"]["avisos"]
+    assert r["cone"]["v"]["avisos"] == []
+
+
+def test_espelhar_solda_a_metade_dos_dois_lados(tmp_path):
+    r = rodar(tmp_path, """
+saida = {}
+for lado in (1, -1):
+    b.preparar_cena()
+    orelha = b.esfera("slot1_orelha", 5, (lado * 3, 0, 5), "#e8b647")
+    b.espelhar(orelha)
+    vs = b._malha(orelha)[0]
+    saida[str(lado)] = {"v": b.validar(), "x": [min(p[0] for p in vs), max(p[0] for p in vs)]}
+b.imprimir_json(saida)
+""")
+
+    for lado, item in r.items():
+        assert item["v"]["ok"], (lado, item["v"]["erros"])
+        assert item["v"]["corpos"]["slot1_orelha"]["fechada"]
+        assert item["x"] == pytest.approx([-8, 8], abs=0.01), lado
+    assert r["1"]["v"]["corpos"] == r["-1"]["v"]["corpos"]
+
+
+def test_estilos_prontos_com_base_plana(tmp_path):
+    r = rodar(tmp_path, """
+saida = {}
+for nome in b.ESTILOS:
+    b.preparar_cena()
+    corpo = b.esfera("slot1_corpo", 15, (0, 0, 15), "#e8b647", sub=4)
+    b.esfera("slot1_orelha", 5, (10, 0, 27), "#e8b647", sub=4)
+    antes = len(b._malha(corpo)[1])
+    b.estilo(corpo, nome)
+    tris = len(b._malha(corpo)[1])
+    b.aplainar_base(corpo)
+    saida[nome] = {"v": b.validar(), "antes": antes, "tris": tris,
+                   "mods": [m.type for m in corpo.modifiers]}
+b.imprimir_json(saida)
+""")
+
+    for nome, item in r.items():
+        v = item["v"]
+        assert v["ok"] and v["avisos"] == [], (nome, v)
+        assert min(v["base"]["lados_mm"]) >= 15, nome
+        assert item["mods"][-1] == "BOOLEAN", nome  # a base vem por último
+    assert r["low-poly"]["tris"] < r["low-poly"]["antes"] / 2
+    assert r["facetado"]["tris"] < r["facetado"]["antes"] / 4
+    assert r["liso"]["tris"] > r["liso"]["antes"]

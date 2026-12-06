@@ -23,9 +23,18 @@ sys.path.insert(0, str(_HELPERS.parent / "scripts"))
 sys.path.insert(0, str(_HELPERS))
 
 import config  # noqa: E402
-from agrupar_3mf import PREFIXO_COR, RE_COR, RE_SLOT, montar_3mf  # noqa: E402
+from agrupar_3mf import (  # noqa: E402
+    BASE_MIN_MM,
+    PREFIXO_COR,
+    RE_COR,
+    RE_SLOT,
+    contato_mesa,
+    montar_3mf,
+    problemas_da_base,
+)
 
 _VOLUME_MINIMO_MM3 = 1e-3
+_CORTADOR = "generate_bambu_cortador"  # objeto auxiliar de booleana: fica fora da peça
 
 
 def _limites(max_slots, limite_mm):
@@ -87,7 +96,7 @@ def _medir(objeto):
 
 
 def _objetos():
-    return [o for o in bpy.context.scene.objects if o.type == "MESH"]
+    return [o for o in bpy.context.scene.objects if o.type == "MESH" and not o.get(_CORTADOR)]
 
 
 def _slot(nome, max_slots):
@@ -146,7 +155,10 @@ def validar(max_slots=None, limite_mm=None):
         if slot is not None and cor and slots.setdefault(slot, cor.group(1)) != cor.group(1):
             erros.append(f"slot{slot}: corpos com cores diferentes")
 
-    pontos = [v for o in objetos for v in _malha(o)[0]]
+    malhas = {o.name: _malha(o) for o in objetos}
+    pontos = [v for vs, _ in malhas.values() for v in vs]
+    base = contato_mesa([(None, nome, vs, ts) for nome, (vs, ts) in malhas.items()])
+    avisos += [p["msg"] for p in problemas_da_base(base)]
     total = [0.0, 0.0, 0.0]
     if pontos:
         total = [round(max(p[i] for p in pontos) - min(p[i] for p in pontos), 2) for i in range(3)]
@@ -163,7 +175,8 @@ def validar(max_slots=None, limite_mm=None):
     if interferencias:
         erros.append(f"cores sobrepostas: {interferencias}")
     return {"ok": not erros, "erros": erros, "avisos": avisos, "corpos": corpos,
-            "total_mm": total, "n_slots": len(slots), "interferencias": interferencias}
+            "total_mm": total, "n_slots": len(slots), "interferencias": interferencias,
+            "base": base}
 
 
 def slots_da_cena(max_slots=None):
@@ -361,3 +374,355 @@ def litofania(imagem, largura_mm=100.0, minimo=LITO_MINIMO_MM, maximo=LITO_MAXIM
     colorir(objeto, cor)
     bpy.context.view_layer.update()
     return objeto, medidas
+
+
+# --- Base plana: esfera toca a mesa num ponto e descola ------------------------------
+
+
+def lados_da_secao(verts, tris, z):
+    """Conta pura: caixa (x, y) da seção da malha no plano z; (0, 0) se não cruza."""
+    xs, ys = [], []
+    for t in tris:
+        pts = [verts[i] for i in t]
+        for p, q in zip(pts, pts[1:] + pts[:1], strict=True):
+            if abs(p[2] - z) < 1e-9:  # vértice em cima do plano
+                xs.append(p[0])
+                ys.append(p[1])
+            elif (p[2] - z) * (q[2] - z) < 0:
+                f = (z - p[2]) / (q[2] - p[2])
+                xs.append(p[0] + f * (q[0] - p[0]))
+                ys.append(p[1] + f * (q[1] - p[1]))
+    if not xs:
+        return 0.0, 0.0
+    return max(xs) - min(xs), max(ys) - min(ys)
+
+
+def corte_para_base(verts, tris, lado_mm=BASE_MIN_MM, precisao=0.05):
+    """Conta pura: quanto cortar de baixo para a base ter `lado_mm` × `lado_mm`.
+
+    Sobe de 1 em 1 mm até a seção caber e afina entre os dois últimos planos. Devolve
+    o corte em mm (arredondado para cima em `precisao`) ou None se nenhuma seção chega lá.
+    """
+    zs = [v[2] for v in verts]
+    zmin, zmax = min(zs), max(zs)
+
+    def cabe(corte):
+        return min(lados_da_secao(verts, tris, zmin + corte)) >= lado_mm
+
+    baixo, alto = 0.0, None
+    corte = min(1.0, (zmax - zmin) / 2)
+    while corte < zmax - zmin:
+        if cabe(corte):
+            alto = corte
+            break
+        baixo, corte = corte, corte + 1.0
+    if alto is None:
+        return None
+    while alto - baixo > precisao:
+        meio = (baixo + alto) / 2
+        baixo, alto = (baixo, meio) if cabe(meio) else (meio, alto)
+    return round(math.ceil(alto / precisao - 1e-9) * precisao, 3)
+
+
+def aplainar_base(objeto, corte_mm=None, lado_mm=BASE_MIN_MM):
+    """Recorta a parte de baixo do objeto com uma booleana, para a peça aderir à mesa.
+
+    `corte_mm` é quanto tirar a partir do ponto mais baixo; None calcula o menor corte
+    que deixa a base com `lado_mm` × `lado_mm` (corte_para_base). O cortador é um cubo
+    escondido que validar() e exportar() ignoram. Chame depois de estilo(): o que vier
+    depois na pilha (Subdivision, Remesh) arredonda a base de novo. Devolve o corte.
+    """
+    verts, tris = _malha(objeto)
+    if corte_mm is None:
+        corte_mm = corte_para_base(verts, tris, lado_mm)
+        if corte_mm is None:
+            raise ValueError(f"{objeto.name}: nenhuma seção chega a {lado_mm} mm; "
+                             "apoie a peça num disco do mesmo slot")
+    if corte_mm <= 0:
+        raise ValueError("corte_mm precisa ser positivo")
+    xs, ys, zs = ([v[i] for v in verts] for i in range(3))
+    escala = bpy.context.scene.unit_settings.scale_length * 1000
+    folga = 1.0
+    minimo = (min(xs) - folga, min(ys) - folga, min(zs) - folga)
+    maximo = (max(xs) + folga, max(ys) + folga, min(zs) + corte_mm)
+
+    nome = f"corte_{objeto.name}"
+    malha = bpy.data.meshes.new(nome)
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1)
+    lados = [(b - a) / escala for a, b in zip(minimo, maximo, strict=True)]
+    bmesh.ops.scale(bm, vec=lados, verts=bm.verts)
+    bmesh.ops.translate(bm, vec=[(a + b) / 2 / escala for a, b in zip(minimo, maximo, strict=True)],
+                        verts=bm.verts)
+    bm.to_mesh(malha)
+    bm.free()
+    cortador = bpy.data.objects.new(nome, malha)
+    cortador[_CORTADOR] = True
+    bpy.context.collection.objects.link(cortador)
+    cortador.display_type = "WIRE"
+    cortador.hide_render = True
+    cortador.hide_set(True)
+
+    recorte = objeto.modifiers.new("aplainar", "BOOLEAN")
+    recorte.operation = "DIFFERENCE"
+    recorte.object = cortador
+    bpy.context.view_layer.update()
+    return corte_mm
+
+
+# --- Primitivas: perfil girado em volta de Z (contas puras) + objeto no contrato -----
+
+
+def arredondar_perfil(pontos, raio, passos=6):
+    """Conta pura: troca cada canto interno da linha (r, z) por um arco de `raio`.
+
+    As pontas ficam. O raio encolhe sozinho onde o lado é curto: no máximo metade
+    de cada lado que encosta no canto.
+    """
+    if raio <= 0 or len(pontos) < 3:
+        return list(pontos)
+    saida = [tuple(pontos[0])]
+    for k in range(1, len(pontos) - 1):
+        p, a, c = pontos[k], pontos[k - 1], pontos[k + 1]
+        la, lc = math.dist(a, p), math.dist(c, p)
+        if la == 0 or lc == 0:
+            continue
+        ua = ((a[0] - p[0]) / la, (a[1] - p[1]) / la)
+        uc = ((c[0] - p[0]) / lc, (c[1] - p[1]) / lc)
+        angulo = math.acos(max(-1.0, min(1.0, ua[0] * uc[0] + ua[1] * uc[1])))
+        if angulo < 1e-6 or angulo > math.pi - 1e-6:
+            saida.append(tuple(p))
+            continue
+        recuo = min(raio / math.tan(angulo / 2), la / 2, lc / 2)
+        r = recuo * math.tan(angulo / 2)
+        bx, by = ua[0] + uc[0], ua[1] + uc[1]
+        nb = math.hypot(bx, by)
+        dist = r / math.sin(angulo / 2)
+        centro = (p[0] + bx / nb * dist, p[1] + by / nb * dist)
+        t1 = (p[0] + ua[0] * recuo, p[1] + ua[1] * recuo)
+        t2 = (p[0] + uc[0] * recuo, p[1] + uc[1] * recuo)
+        a1 = math.atan2(t1[1] - centro[1], t1[0] - centro[0])
+        a2 = math.atan2(t2[1] - centro[1], t2[0] - centro[0])
+        giro = (a2 - a1 + math.pi) % (2 * math.pi) - math.pi
+        for i in range(passos + 1):
+            ang = a1 + giro * i / passos
+            saida.append((centro[0] + r * math.cos(ang), centro[1] + r * math.sin(ang)))
+    saida.append(tuple(pontos[-1]))
+    return saida
+
+
+def revolucao(perfil, segmentos=32, fechado=False):
+    """Conta pura: gira o perfil (r, z) em volta de Z e devolve (verts, faces) fechado.
+
+    Aberto: o perfil sobe por fora do eixo de baixo para cima, começando e terminando
+    em r = 0 (viram polos). Fechado: laço anti-horário no plano (r, z), longe do eixo
+    (toro). Faces com a normal para fora.
+    """
+    if segmentos < 3:
+        raise ValueError("segmentos precisa ser pelo menos 3")
+    pts = []
+    for r, z in perfil:
+        r = 0.0 if abs(r) < 1e-9 else float(r)
+        if not pts or math.dist((r, z), pts[-1]) > 1e-9:
+            pts.append((r, float(z)))
+    if fechado:
+        if len(pts) > 1 and math.dist(pts[0], pts[-1]) <= 1e-9:
+            pts.pop()
+        aneis = pts
+        if len(aneis) < 3 or min(r for r, _ in aneis) <= 0:
+            raise ValueError("perfil fechado precisa de 3 pontos, todos fora do eixo")
+    else:
+        aneis = pts[1:-1]
+        if pts[0][0] != 0 or pts[-1][0] != 0:
+            raise ValueError("perfil aberto começa e termina no eixo (r = 0)")
+        if not aneis or min(r for r, _ in aneis) <= 0:
+            raise ValueError("perfil aberto precisa de pontos fora do eixo entre os polos")
+
+    angulos = [2 * math.pi * i / segmentos for i in range(segmentos)]
+    verts = [] if fechado else [(0.0, 0.0, pts[0][1])]
+    inicio = len(verts)
+    for r, z in aneis:
+        verts += [(r * math.cos(a), r * math.sin(a), z) for a in angulos]
+
+    def v(k, i):
+        return inicio + k * segmentos + i % segmentos
+
+    n = len(aneis)
+    faces = []
+    for k in range(n if fechado else n - 1):
+        k2 = (k + 1) % n
+        faces += [(v(k, i), v(k, i + 1), v(k2, i + 1), v(k2, i)) for i in range(segmentos)]
+    if not fechado:
+        topo = len(verts)
+        verts.append((0.0, 0.0, pts[-1][1]))
+        faces += [(0, v(0, i + 1), v(0, i)) for i in range(segmentos)]
+        faces += [(topo, v(n - 1, i), v(n - 1, i + 1)) for i in range(segmentos)]
+    return verts, faces
+
+
+def perfil_capsula(raio, altura, aneis=8):
+    """Conta pura: perfil da cápsula em pé, centrada em z = 0, `altura` de ponta a ponta."""
+    if raio <= 0 or altura < 2 * raio:
+        raise ValueError("cápsula precisa de raio positivo e altura de pelo menos 2 × raio")
+    meio = altura / 2 - raio
+    baixo = [(raio * math.cos(f), -meio + raio * math.sin(f))
+             for f in (-math.pi / 2 + math.pi / 2 * k / aneis for k in range(aneis + 1))]
+    cima = [(raio * math.cos(f), meio + raio * math.sin(f))
+            for f in (math.pi / 2 * k / aneis for k in range(aneis + 1))]
+    return [(0.0, -altura / 2)] + baixo[1:] + cima[:-1] + [(0.0, altura / 2)]
+
+
+def perfil_cone(raio_base, raio_topo, altura, raio_borda=1.0, passos=6):
+    """Conta pura: tronco de cone centrado em z = 0, com as bordas arredondadas.
+
+    `raio_topo` 0 dá cone de ponta (a ponta não arredonda).
+    """
+    if raio_base <= 0 or raio_topo < 0 or altura <= 0:
+        raise ValueError("cone precisa de raio_base e altura positivos e raio_topo >= 0")
+    h = altura / 2
+    cantos = [(0.0, -h), (raio_base, -h), (raio_topo, h)]
+    if raio_topo > 0:
+        cantos.append((0.0, h))
+    return arredondar_perfil(cantos, raio_borda, passos)
+
+
+def perfil_toro(raio_maior, raio_menor, aneis=16):
+    """Conta pura: círculo do tubo, anti-horário, para revolucao(fechado=True)."""
+    if not 0 < raio_menor < raio_maior:
+        raise ValueError("toro precisa de 0 < raio_menor < raio_maior")
+    return [(raio_maior + raio_menor * math.cos(2 * math.pi * k / aneis),
+             raio_menor * math.sin(2 * math.pi * k / aneis)) for k in range(aneis)]
+
+
+def _objeto(nome, verts, faces, centro, cor):
+    """Objeto no contrato a partir de verts em mm, com a origem no zero do mundo."""
+    escala = bpy.context.scene.unit_settings.scale_length * 1000
+    cx, cy, cz = centro
+    malha = bpy.data.meshes.new(nome)
+    malha.from_pydata([((x + cx) / escala, (y + cy) / escala, (z + cz) / escala)
+                       for x, y, z in verts], [], faces)
+    malha.validate()
+    malha.update()
+    objeto = bpy.data.objects.new(nome, malha)
+    bpy.context.collection.objects.link(objeto)
+    colorir(objeto, cor)
+    return objeto
+
+
+def esfera(nome, raio, centro, cor, escala=(1, 1, 1), sub=3):
+    """Icosfera; `sub` baixo dá o visual low-poly. Toca a mesa num ponto: aplainar_base."""
+    from mathutils import Matrix
+
+    malha = bpy.data.meshes.new(nome)
+    bm = bmesh.new()
+    matriz = Matrix.Translation(centro) @ Matrix.Diagonal((*escala, 1))
+    bmesh.ops.create_icosphere(bm, subdivisions=sub, radius=raio, matrix=matriz)
+    bm.to_mesh(malha)
+    bm.free()
+    objeto = bpy.data.objects.new(nome, malha)
+    bpy.context.collection.objects.link(objeto)
+    colorir(objeto, cor)
+    return objeto
+
+
+def capsula(nome, raio, altura, centro, cor, segmentos=32, aneis=8):
+    """Cápsula em pé (eixo Z): cilindro com meia esfera em cada ponta."""
+    return _objeto(nome, *revolucao(perfil_capsula(raio, altura, aneis), segmentos),
+                   centro, cor)
+
+
+def cone_arredondado(nome, raio_base, raio_topo, altura, centro, cor, raio_borda=1.0,
+                     segmentos=48):
+    """Tronco de cone em pé com as bordas arredondadas; base plana em baixo."""
+    perfil = perfil_cone(raio_base, raio_topo, altura, raio_borda)
+    return _objeto(nome, *revolucao(perfil, segmentos), centro, cor)
+
+
+def toro(nome, raio_maior, raio_menor, centro, cor, segmentos=48, aneis=16):
+    """Toro deitado (eixo Z). Encosta na mesa só numa faixa fina: aplainar_base."""
+    perfil = perfil_toro(raio_maior, raio_menor, aneis)
+    return _objeto(nome, *revolucao(perfil, segmentos, fechado=True), centro, cor)
+
+
+def caixa_arredondada(nome, tamanho, centro, cor, raio=1.0, segmentos=3):
+    """Cubo com as arestas arredondadas por um modificador Bevel (o raio é a largura)."""
+    sx, sy, sz = tamanho
+    if min(tamanho) <= 0:
+        raise ValueError("tamanho precisa ser positivo nos três eixos")
+    cx, cy, cz = centro
+    vs = [(x * sx / 2, y * sy / 2, z * sz / 2)
+          for x in (-1, 1) for y in (-1, 1) for z in (-1, 1)]
+    faces = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4),
+             (1, 5, 7, 3)]
+    objeto = _objeto(nome, vs, faces, (cx, cy, cz), cor)
+    if raio > 0:
+        escala = bpy.context.scene.unit_settings.scale_length * 1000
+        bisel = objeto.modifiers.new("arredondar", "BEVEL")
+        bisel.width = min(raio, min(tamanho) / 2 - 1e-3) / escala
+        bisel.segments = segmentos
+        bisel.limit_method = "NONE"
+        bpy.context.view_layer.update()
+    return objeto
+
+
+def espelhar(objeto, eixo="X"):
+    """Modificador Mirror no plano do eixo, pela origem do objeto (o zero do mundo).
+
+    Corta (bisect) o que passa do plano e solda a emenda: modele a metade que interessa,
+    atravessando o plano ou longe dele. Fica a metade do lado onde está a maior parte.
+    """
+    indice = "XYZ".index(eixo.upper())
+    coords = [v.co[indice] for v in objeto.data.vertices]
+    espelho = objeto.modifiers.new("espelhar", "MIRROR")
+    espelho.use_axis = [i == indice for i in range(3)]
+    espelho.use_bisect_axis = [i == indice for i in range(3)]
+    negativo = bool(coords) and sum(coords) / len(coords) < 0
+    espelho.use_bisect_flip_axis = [i == indice and negativo for i in range(3)]
+    espelho.use_mirror_merge = True
+    espelho.merge_threshold = 0.01 / (bpy.context.scene.unit_settings.scale_length * 1000)
+    bpy.context.view_layer.update()
+    return espelho
+
+
+# --- Estilos prontos: modificadores na ordem certa ----------------------------------
+
+ESTILOS = ("low-poly", "liso", "facetado")
+
+
+def parametros_estilo(estilo, maior_mm):
+    """Conta pura: modificadores (tipo, propriedades) e sombreamento de cada estilo.
+
+    - low-poly: Decimate planar junta faces quase no mesmo plano; facetas grandes.
+    - liso (chibi): Subdivision 2 arredonda, Remesh voxel funde as cascas do objeto
+      numa malha só (voxel cresce com a peça, nunca abaixo de 0,25 mm).
+    - facetado: Decimate por colapso deixa poucos triângulos irregulares, de pedra.
+    """
+    if estilo == "low-poly":
+        mods = [("DECIMATE", {"decimate_type": "DISSOLVE", "angle_limit": math.radians(15)})]
+        return {"modificadores": mods, "liso": False}
+    if estilo == "liso":
+        voxel = round(max(0.25, maior_mm / 200), 3)
+        mods = [("SUBSURF", {"levels": 2, "render_levels": 2}),
+                ("REMESH", {"mode": "VOXEL", "voxel_size": voxel, "adaptivity": 0.0})]
+        return {"modificadores": mods, "liso": True, "voxel_mm": voxel}
+    if estilo == "facetado":
+        mods = [("DECIMATE", {"decimate_type": "COLLAPSE", "ratio": 0.15,
+                              "use_collapse_triangulate": True})]
+        return {"modificadores": mods, "liso": False}
+    raise ValueError(f"estilo {estilo!r}: use um de {', '.join(ESTILOS)}")
+
+
+def estilo(objeto, nome):
+    """Aplica um estilo pronto (ESTILOS) como modificadores no fim da pilha."""
+    verts = _malha(objeto)[0]
+    maior = max(max(v[i] for v in verts) - min(v[i] for v in verts) for i in range(3))
+    params = parametros_estilo(nome, maior)
+    escala = bpy.context.scene.unit_settings.scale_length * 1000
+    for tipo, props in params["modificadores"]:
+        mod = objeto.modifiers.new(f"{nome}_{tipo.lower()}", tipo)
+        for chave, valor in props.items():
+            setattr(mod, chave, valor / escala if chave == "voxel_size" else valor)
+    for face in objeto.data.polygons:
+        face.use_smooth = params["liso"]
+    bpy.context.view_layer.update()
+    return params

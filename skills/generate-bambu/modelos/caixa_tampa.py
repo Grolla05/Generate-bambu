@@ -9,8 +9,9 @@ a aba para cima: vire-a depois de impressa. A ponta da aba tem chanfro de entrad
 tampa sai LABIO maior que a caixa; TRAVA ('snap' ou 'ima') e DEDEIRA são opcionais e
 `medidas_tampa()` confere as medidas sem o Fusion. Mude só o bloco de parâmetros e rode
 o arquivo inteiro com fusion_mcp_execute (featureType "script"), com HELPERS
-apontando para a pasta helpers/ da skill. Cantos retos de propósito: com fillet na caixa, a aba
-precisaria do mesmo raio interno menos a folga.
+apontando para a pasta helpers/ da skill. Cantos arredondados: fillet vertical de
+RAIO_CANTO por fora antes do shell (o canto de dentro sai com RAIO_CANTO - parede),
+RAIO_FUNDO no fundo de dentro, e a aba da tampa com o raio de dentro menos a `folga`.
 """
 import importlib
 import json
@@ -36,6 +37,8 @@ COR_TAMPA = None       # None = cor da caixa (1 slot, sem troca); outra cor = sl
 CHANFRO_BASE = 0.5     # aresta de baixo, contra o pé de elefante; 0 desliga
 ACABAMENTO_TOPO = 'fillet'  # aresta de cima: 'fillet', 'chanfro' ou 'nenhum'
 ACABAMENTO_MM = 0.6    # na boca da caixa; menor que meia parede
+RAIO_CANTO = 4.0       # canto vertical por fora; maior que a parede; 0 = canto vivo
+RAIO_FUNDO = 1.5       # fundo de dentro (1 a 2 mm); 0 desliga
 CHANFRO_ABA = 0.8      # entrada na ponta da aba (0,6 a 1 mm), só por fora; 0 desliga
 LABIO = 0.5            # tampa maior que a caixa, por lado: esconde a linha da folga; 0 desliga
 TRAVA = 'nenhuma'      # 'nenhuma', 'snap' (ressalto na aba, rebaixo na parede) ou 'ima'
@@ -138,6 +141,11 @@ def medidas_tampa(kit):
         r = round(kit.IMAS[IMA][0] / 2 + kit.FOLGA_INSERTO, 3)
         centro = round(FOLGA + 0.8 + r, 2)            # 0,8 mm de pele até a face da aba
         lado = math.ceil((centro + r + 1.2) * 2) / 2  # pilar e bloco quadrados no canto
+        # canto arredondado (#63): o quadrado do pilar e o do bloco precisam cair dentro
+        # da parede e da aba, senão a quina sai para fora do canto
+        if RAIO_CANTO and (math.sqrt(2) * (RAIO_CANTO - parede) > RAIO_CANTO or math.sqrt(2) * (
+                RAIO_CANTO - parede - (FOLGA + ABA_PAREDE - 0.4)) > RAIO_CANTO - parede - FOLGA):
+            raise ValueError(f'RAIO_CANTO de {RAIO_CANTO} mm grande demais para os pilares do ímã')
         if 2 * lado + 10 > min(m['interno_mm']):
             raise ValueError(f'pilares de {lado} mm não cabem na caixa de {m["interno_mm"]} mm')
         pilar = ALTURA_CAMADAS - ABA_CAMADAS - FOLGA_PONTA_CAMADAS - PAREDE_CAMADAS
@@ -228,6 +236,10 @@ def run(context):
              ) if camadas_com_troca else None
 
     kit = carregar_kit()
+    raio_dentro = kit.checar_raio_canto(RAIO_CANTO, parede, min(COMPRIMENTO, LARGURA))
+    kit.checar_raio_fundo(RAIO_FUNDO, raio_dentro)
+    # sem RAIO_CANTO, o fillet do fundo também pega o canto vertical de dentro
+    raio_dentro = raio_dentro or RAIO_FUNDO
     m = medidas_tampa(kit)
     cm = kit.cm
     app, des, root = kit.documento_novo()
@@ -249,12 +261,15 @@ def run(context):
         P(0, 0, 0), P(cm(COMPRIMENTO / 2), cm(LARGURA / 2), 0))
     caixa = ext.addSimple(sk.profiles.item(0), VI.createByString('altura'), NB).bodies.item(0)
     caixa.name = 'slot1_caixa'
+    # fillet vertical antes do shell: o shell herda, canto de dentro com raio - parede
+    kit.fillet_cantos(caixa, RAIO_CANTO)
     topo = max(caixa.faces, key=lambda f: f.centroid.z)
     faces = adsk.core.ObjectCollection.create()
     faces.add(topo)
     si = root.features.shellFeatures.createInput(faces, False)
     si.insideThickness = VI.createByString('parede')
     root.features.shellFeatures.add(si)
+    kit.fillet_interno(caixa, RAIO_FUNDO)
     # depois do shell: só o contorno de fora fica em z = 0
     kit.chanfro_base(caixa, CHANFRO_BASE, parede)
     kit.acabamento_topo(caixa, ACABAMENTO_TOPO, ACABAMENTO_MM, None, parede)
@@ -306,14 +321,18 @@ def run(context):
         P(cm(cx), 0, 0), P(cm(cx + COMPRIMENTO / 2 + LABIO), cm(LARGURA / 2 + LABIO), 0))
     tampa = ext.addSimple(sk2.profiles.item(0), VI.createByString('tampa'), NB).bodies.item(0)
     tampa.name = f'slot{slot_tampa}_tampa'
+    # mesmo canto de fora da caixa, mais o LABIO: a sobra fica igual também no canto
+    kit.fillet_cantos(tampa, RAIO_CANTO + LABIO if RAIO_CANTO else 0)
 
-    # aba: anel retangular por dentro da parede da caixa, menos a folga
+    # aba: anel retangular por dentro da parede da caixa, menos a folga; o canto segue
+    # o de dentro da caixa menos a folga (folga igual também no canto)
     meia_c = COMPRIMENTO / 2 - parede - FOLGA
     meia_l = LARGURA / 2 - parede - FOLGA
+    raio_aba = max(0.0, raio_dentro - FOLGA)
     sk3 = root.sketches.add(kit.plano_em(root, 'tampa'))
-    R = sk3.sketchCurves.sketchLines.addCenterPointRectangle
-    R(P(cm(cx), 0, 0), P(cm(cx + meia_c), cm(meia_l), 0))
-    R(P(cm(cx), 0, 0), P(cm(cx + meia_c - ABA_PAREDE), cm(meia_l - ABA_PAREDE), 0))
+    kit.retangulo_arredondado(sk3, (cx, 0), meia_c, meia_l, raio_aba)
+    kit.retangulo_arredondado(sk3, (cx, 0), meia_c - ABA_PAREDE, meia_l - ABA_PAREDE,
+                              max(0.0, raio_aba - ABA_PAREDE))
     anel = kit.perfil_por_area(sk3, maior=False)
     ai = ext.createInput(anel, JOIN)
     ai.setDistanceExtent(False, VI.createByString('aba'))
@@ -360,6 +379,8 @@ def run(context):
                           caixa_mm=[COMPRIMENTO, LARGURA, round(ALTURA_CAMADAS * CAMADA, 2)],
                           tampa_mm=m['tampa_mm'],
                           aba_mm=[round(2 * meia_c, 2), round(2 * meia_l, 2)],
+                          raio_canto_mm=dict(fora=RAIO_CANTO, dentro=round(raio_dentro, 2),
+                                             aba=round(raio_aba, 2), fundo=RAIO_FUNDO),
                           total_mm=[round(2 * COMPRIMENTO + VAO + LABIO, 2),
                                     round(LARGURA + 2 * LABIO, 2),
                                     round(ALTURA_CAMADAS * CAMADA, 2)],

@@ -224,6 +224,32 @@ def test_acabamento_padrao_cabe_na_margem(arquivo):
             fusion_kit.checar_acabamento(modo, mm, margem, espessura)
 
 
+# modelos planos com segunda cor: escolhem relevo ou cor embutida rente (#56)
+COM_ESTILO_COR = {"chaveiro.py", "chaveiro_contorno.py", "placa_texto.py", "porta_copo.py",
+                  "tag_nome.py", "plaquinha_mesa.py"}
+
+
+@pytest.mark.parametrize("arquivo", ARQUIVOS, ids=lambda a: a.name)
+def test_modelo_com_estilo_cor_chama_embutir(arquivo):
+    import fusion_kit
+
+    codigo = _codigo(arquivo)
+    estilo = re.search(r"^ESTILO_COR = '(\w+)'", codigo, re.MULTILINE)
+    if arquivo.name not in COM_ESTILO_COR and not estilo:
+        pytest.skip("sem segunda cor plana")
+    assert estilo, "parâmetro ESTILO_COR no bloco do topo"
+    padrao = "embutido" if arquivo.name == "porta_copo.py" else "relevo"
+    assert estilo.group(1) == padrao, "porta-copo liso por padrão (#57); o resto, relevo"
+    camadas = re.search(r"^EMBUTIDO_CAMADAS = (\d+)", codigo, re.MULTILINE)
+    assert camadas, "parâmetro EMBUTIDO_CAMADAS"
+    fusion_kit.profundidade_embutido(int(camadas.group(1)))
+    assert "kit.estilo_embutido(ESTILO_COR)" in codigo
+    run = _funcao(codigo, "run")
+    assert "kit.embutir(" in run
+    # o fillet do topo vem antes: o embutido não pode cair em cima da curva
+    assert "kit.embutir(" in run.split("kit.acabamento_topo(", 1)[1]
+
+
 @pytest.mark.parametrize("arquivo", ARQUIVOS, ids=lambda a: a.name)
 def test_modelo_com_texto_devolve_traco_e_aviso(arquivo):
     codigo = _codigo(arquivo)
@@ -247,3 +273,30 @@ def test_porta_copo_sem_arco_por_padrao():
     codigo = _codigo(MODELOS / "porta_copo.py")
     assert re.search(r"^TEXTO_ARCO = ''", codigo, re.MULTILINE)
     assert "kit.texto_em_arco(" in codigo
+
+
+@pytest.mark.parametrize("nome", ["caixa_tampa.py", "organizador_gaveta.py"])
+def test_canto_interno_arredondado_por_padrao(nome):
+    """A2 (#63): fillet vertical de fora antes do shell, fundo arredondado depois."""
+    import fusion_kit
+
+    codigo = _codigo(MODELOS / nome)
+
+    def valor(nome_param):
+        return float(re.search(rf"^{nome_param} = ([\d.]+)", codigo, re.MULTILINE).group(1))
+
+    parede = valor("PAREDE_CAMADAS") * 0.12
+    menor = min(valor("COMPRIMENTO"), valor("LARGURA"))
+    dentro = fusion_kit.checar_raio_canto(valor("RAIO_CANTO"), parede, menor)
+    assert dentro > 0
+    assert fusion_kit.checar_raio_fundo(valor("RAIO_FUNDO"), dentro) > 0
+    run = _funcao(codigo, "run")
+    assert run.index("kit.fillet_cantos(") < run.index("shellFeatures.add(")
+    assert run.index("shellFeatures.add(") < run.index("kit.fillet_interno(")
+    assert run.index("kit.fillet_interno(") < run.index("kit.acabamento_topo(")
+
+
+def test_aba_da_tampa_segue_o_canto_de_dentro_menos_a_folga():
+    run = _funcao(_codigo(MODELOS / "caixa_tampa.py"), "run")
+    assert "raio_aba = max(0.0, raio_dentro - FOLGA)" in run
+    assert run.count("kit.retangulo_arredondado(sk3,") == 2
