@@ -23,6 +23,7 @@ na primeira vez que usar uma delas, rode, valide e confira as vistas antes de mo
 | Arquivo | Peça | Slots | Parâmetros principais | Pegadinha que já resolve |
 |---|---|---|---|---|
 | `chaveiro.py` | placa com furo e nome em relevo, 60 × 30 mm | 1 placa, 2 nome | `NOME`, `LARGURA`, `ALTURA`, `FURO` | nome encolhe até caber ao lado do furo; para abaixo de 6 mm |
+| `chaveiro_contorno.py` | base que segue o contorno do nome (offset 2,5 mm) e argola na ponta | 1 base, 2 nome | `NOME`, `LARGURA_MAX`, `ALTURA_MAX`, `OFFSET` | miolo das letras vira base; canto arredondado antes do offset (sem espinho) e fresta fechada; ponte sob o nome e argola tangente à 1ª letra: base num pedaço só |
 | `porta_copo.py` | disco Ø90 com borda e texto em relevo | 1 disco, 2 borda + texto | `DIAMETRO`, `TEXTO`, `BORDA_CAMADAS`, `TEXTO_CAMADAS` | copo apoia só no anel: borda 3 camadas acima do texto; chanfro antes do relevo |
 | `placa_texto.py` | letreiro 150 × 50 mm com moldura | 1 placa, 2 moldura, 3 texto se a cor for outra | `TEXTO`, `LARGURA`, `ALTURA`, `COR_TEXTO` | texto que transborda a caixa do `setAsMultiLine`; slot do texto segue a cor |
 | `vaso.py` | vaso de revolução, 80 mm, com pé recuado, boca arredondada e dreno opcional | 1 vaso | `ALTURA_CAMADAS`, `RAIO_BASE`, `RAIO_TOPO`, `PAREDE`, `PE_CAMADAS`, `PE_RECUO`, `DRENO_MM` | Y do sketch é −Z no plano XZ; recusa qualquer trecho do perfil acima de 45° (degrau do pé a 45°); canto piso/parede em arco encolhe até caber |
