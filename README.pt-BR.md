@@ -326,7 +326,7 @@ Generate-bambu/
 │           ├── perfis.py           # resolve os perfis instalados
 │           ├── bambu_3mf.py        # lê tempo e gramas do fatiado
 │           ├── registro.py         # registro local de cada peça fatiada
-│           ├── cores.py            # distância de cor ΔE2000 e mapa dos slots no AMS
+│           ├── cores.py            # catálogo de filamentos, distância de cor ΔE2000 e mapa dos slots no AMS
 │           ├── notificar.py        # toast do Windows e Telegram opcional no fim da impressão
 │           └── status.py           # estado da impressora, só leitura; --acompanhar segue a impressão
 ├── .github/
@@ -357,6 +357,8 @@ python skills/generate-bambu/scripts/config.py definir pasta_saida "D:/Impressao
 ```
 
 O access code da impressora só é necessário para `status.py`. Rode `config.py codigo` você mesmo, no terminal, para ele não passar pela conversa. Com `pip install keyring` o código vai para o cofre do sistema (Credential Manager do Windows); sem ele, para `~/.generate-bambu/segredos.json`. `BAMBU_ACCESS_CODE` vence os dois.
+
+As cores dos modelos saem do catálogo de filamentos `~/.generate-bambu/cores.json` (nome, material e hex oficial de cada carretel que você tem). Sem ele, vale o Bambu PLA Basic. `scripts/cores.py iniciar` grava esse padrão para você editar; `cores.py snap "#e8b647"` diz o filamento mais perto de um hex livre (ΔE2000).
 
 | O quê | Padrão | Observação |
 |---|---|---|

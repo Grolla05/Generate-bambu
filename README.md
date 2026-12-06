@@ -326,7 +326,7 @@ Generate-bambu/
 │           ├── perfis.py           # resolves the installed profiles
 │           ├── bambu_3mf.py        # reads time and grams from the sliced file
 │           ├── registro.py         # local log of every sliced part
-│           ├── cores.py            # ΔE2000 color distance and AMS slot mapping
+│           ├── cores.py            # filament catalog, ΔE2000 color distance and AMS slot mapping
 │           ├── notificar.py        # Windows toast and optional Telegram when a print ends
 │           └── status.py           # printer status, read-only; --acompanhar follows a print
 ├── .github/
@@ -357,6 +357,8 @@ python skills/generate-bambu/scripts/config.py definir pasta_saida "D:/Print3D"
 ```
 
 The printer access code is only needed for `status.py`. Run `config.py codigo` yourself, in the terminal, so it never goes through the chat. With `pip install keyring` the code goes to the system credential store (Windows Credential Manager); without it, to `~/.generate-bambu/segredos.json`. `BAMBU_ACCESS_CODE` overrides both.
+
+Model colors come from the filament catalog `~/.generate-bambu/cores.json` (name, material and official hex of each spool you own). Without it, the Bambu PLA Basic colors apply. `scripts/cores.py iniciar` writes that default for you to edit; `cores.py snap "#e8b647"` names the closest filament to a free hex (ΔE2000).
 
 | What | Default | Note |
 |---|---|---|
