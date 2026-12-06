@@ -4,13 +4,26 @@
 material), sem repetir bandeja. Quem fornece as bandejas é o `status.py --salvar`, que
 só lê a impressora; este módulo não fala com ela.
 
-O catálogo opcional `~/.generate-bambu/cores.json` dá nome aos carretéis do usuário:
-[{"nome": "Jade White", "material": "PLA", "cor": "#FFFFFF"}, ...]. Stdlib pura.
+O catálogo `~/.generate-bambu/cores.json` (ao lado do config.json) lista os carretéis do
+usuário: [{"nome": "Jade White", "material": "PLA", "cor": "#FFFFFF"}, ...]. Sem ele vale
+`CATALOGO_PADRAO` (Bambu PLA Basic). O agente escolhe as cores do modelo daqui, pelo nome,
+e uma cor livre vira o filamento mais parecido (`mais_proximo`, ΔE2000 em Lab):
+
+    python cores.py listar [--material PLA]
+    python cores.py nome "Jade White" "Black"
+    python cores.py snap "#e8b647" "#2d6a4f" [--material PLA]
+    python cores.py iniciar [--forcar]     # grava o padrão em cores.json para editar
+
+Stdlib pura.
 """
 
+import argparse
+import difflib
 import itertools
 import json
 import math
+import re
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -21,6 +34,44 @@ PENALIDADE_MATERIAL = 1000.0
 AMS_VELHO_S = 3600
 ARQUIVO_AMS = "ams.json"
 ARQUIVO_CATALOGO = "cores.json"
+# ΔE2000 até aqui é o mesmo filamento (diferença de arredondamento do hex, invisível).
+DELTA_E_MESMA = 2.0
+
+# Bambu PLA Basic, hex da tabela de cores da Bambu Lab. É o que a loja vende, não o que o
+# usuário tem: `cores.py iniciar` copia para cores.json, e ele apaga o que não tiver.
+CATALOGO_PADRAO = [
+    {"nome": nome, "material": "PLA", "cor": cor}
+    for nome, cor in (
+        ("Jade White", "#FFFFFF"),
+        ("Black", "#000000"),
+        ("Light Gray", "#D1D3D5"),
+        ("Gray", "#8E9089"),
+        ("Silver", "#A6A9AA"),
+        ("Red", "#C12E1F"),
+        ("Orange", "#FF6A13"),
+        ("Yellow", "#F4EE2A"),
+        ("Sunflower Yellow", "#FEC600"),
+        ("Bambu Green", "#00AE42"),
+        ("Mistletoe Green", "#3F8E43"),
+        ("Cyan", "#0086D6"),
+        ("Blue", "#0A2989"),
+        ("Purple", "#5E43B7"),
+        ("Magenta", "#EC008C"),
+        ("Pink", "#F55A74"),
+        ("Brown", "#9D432C"),
+        ("Beige", "#F7E6DE"),
+        ("Gold", "#E4BD68"),
+    )
+]
+_HEX = re.compile(r"#?([0-9A-Fa-f]{6})(?:[0-9A-Fa-f]{2})?")
+
+
+def normalizar_hex(cor):
+    """'e8b647', '#E8B647' ou '#e8b647ff' → '#E8B647'. ValueError se não for hex de cor."""
+    m = _HEX.fullmatch(str(cor).strip())
+    if not m:
+        raise ValueError(f"cor inválida: {cor!r}; use #RRGGBB")
+    return "#" + m.group(1).upper()
 
 
 def _canal_linear(c):
@@ -148,21 +199,174 @@ def ler_ams(caminho, agora=None):
     return dados["bandejas"], (agora - data).total_seconds()
 
 
-def nome_no_catalogo(cor, material, catalogo):
-    """Nome do carretel do catálogo mais parecido, se estiver perto o bastante."""
-    candidatos = [c for c in catalogo
-                  if not material or (c.get("material") or "").casefold() == material.casefold()]
+def _do_material(catalogo, material):
+    if not material:
+        return list(catalogo)
+    return [c for c in catalogo if (c.get("material") or "").casefold() == material.casefold()]
+
+
+def por_nome(nome, catalogo, material=None):
+    """Filamento do catálogo pelo nome ("Jade White" ou "PLA Jade White"), ou None.
+
+    Maiúsculas e espaços sobrando não contam.
+    """
+    alvo = " ".join(str(nome).split()).casefold()
+    for c in _do_material(catalogo, material):
+        nomes = {c["nome"].casefold(), f"{c.get('material') or ''} {c['nome']}".strip().casefold()}
+        if alvo in nomes:
+            return dict(c)
+    return None
+
+
+def nomes_parecidos(nome, catalogo, n=3):
+    """Até n nomes do catálogo escritos de forma parecida, para quem errou a grafia."""
+    nomes = [c["nome"] for c in catalogo]
+    por_dobra = {x.casefold(): x for x in nomes}
+    achados = difflib.get_close_matches(str(nome).casefold(), list(por_dobra), n=n, cutoff=0.5)
+    return [por_dobra[x] for x in achados]
+
+
+def mais_proximo(cor, catalogo, material=None):
+    """Snap de um hex livre para o filamento de cor mais parecida (ΔE2000 em Lab).
+
+    Devolve {"nome", "material", "cor", "delta_e", "no_catalogo"}, em que `no_catalogo` diz
+    se a cor pedida já é a do filamento (ΔE ≤ DELTA_E_MESMA); None se não há filamento
+    do material. ValueError se `cor` não for hex.
+    """
+    cor = normalizar_hex(cor)
+    candidatos = _do_material(catalogo, material)
     if not candidatos:
         return None
     perto = min(candidatos, key=lambda c: distancia(cor, c["cor"]))
-    return perto["nome"] if distancia(cor, perto["cor"]) <= DELTA_E_DIFERENTE else None
+    diferenca = distancia(cor, perto["cor"])
+    return {"nome": perto["nome"], "material": perto.get("material"),
+            "cor": normalizar_hex(perto["cor"]), "delta_e": round(diferenca, 1),
+            "no_catalogo": diferenca <= DELTA_E_MESMA}
+
+
+def nome_no_catalogo(cor, material, catalogo):
+    """Nome do carretel do catálogo mais parecido, se estiver perto o bastante."""
+    perto = mais_proximo(cor, catalogo, material)
+    return perto["nome"] if perto and perto["delta_e"] <= DELTA_E_DIFERENTE else None
+
+
+def caminho_catalogo(config_arquivo):
+    return Path(config_arquivo).with_name(ARQUIVO_CATALOGO)
+
+
+def _valido(item):
+    if not (isinstance(item, dict) and item.get("nome") and item.get("cor")):
+        return None
+    try:
+        return {**item, "cor": normalizar_hex(item["cor"])}
+    except ValueError:
+        return None
+
+
+def _ler_arquivo(caminho):
+    """(filamentos válidos, quantos descartados, erro de leitura ou None)."""
+    try:
+        dados = json.loads(Path(caminho).read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as erro:
+        return [], 0, str(erro)
+    if not isinstance(dados, list):
+        return [], 0, "precisa ser uma lista JSON ([{...}, ...])"
+    validos = [v for v in map(_valido, dados) if v]
+    return validos, len(dados) - len(validos), None
 
 
 def ler_catalogo(config_arquivo):
-    caminho = Path(config_arquivo).with_name(ARQUIVO_CATALOGO)
-    try:
-        dados = json.loads(caminho.read_text(encoding="utf-8-sig"))
-    except (OSError, ValueError):
-        return []
-    return [c for c in dados if isinstance(c, dict) and c.get("cor") and c.get("nome")] \
-        if isinstance(dados, list) else []
+    """Filamentos de cores.json; [] se ele não existe ou não dá para ler."""
+    return _ler_arquivo(caminho_catalogo(config_arquivo))[0]
+
+
+def catalogo(config_arquivo):
+    """(filamentos, origem, aviso): cores.json do usuário ou, sem ele, CATALOGO_PADRAO.
+
+    origem é "usuario" ou "padrao"; aviso diz o que foi ignorado (None se nada).
+    """
+    caminho = caminho_catalogo(config_arquivo)
+    padrao = [dict(c) for c in CATALOGO_PADRAO]
+    if not caminho.is_file():
+        return padrao, "padrao", None
+    validos, descartados, erro = _ler_arquivo(caminho)
+    if not validos:
+        motivo = erro or "nenhum filamento com nome e cor #RRGGBB"
+        return padrao, "padrao", f"{caminho} ignorado ({motivo}): usei o catálogo padrão"
+    aviso = (f"{descartados} item(ns) de {caminho} sem nome ou cor #RRGGBB, ignorado(s)"
+             if descartados else None)
+    return validos, "usuario", aviso
+
+
+def conferir_cores(cores_pedidas, filamentos, material=None):
+    """Snap de cada hex, com o aviso pronto quando a cor não é de filamento nenhum."""
+    resultado = []
+    for cor in cores_pedidas:
+        perto = mais_proximo(cor, filamentos, material)
+        item = {"pedida": normalizar_hex(cor), "filamento": perto}
+        if perto is None:
+            item["aviso"] = f"nenhum filamento {material} no catálogo"
+        elif not perto["no_catalogo"]:
+            nome = " ".join(filter(None, (perto["material"], perto["nome"])))
+            item["aviso"] = (f"{item['pedida']} não é cor de filamento do catálogo: o mais "
+                             f"perto é {nome} {perto['cor']} (ΔE {perto['delta_e']})")
+        resultado.append(item)
+    return resultado
+
+
+def main(argv=None):
+    import config
+
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    comandos = parser.add_subparsers(dest="comando", required=True)
+    p_listar = comandos.add_parser("listar", help="filamentos do catálogo")
+    p_listar.add_argument("--material")
+    p_nome = comandos.add_parser("nome", help="hex de cada filamento pelo nome")
+    p_nome.add_argument("nomes", nargs="+")
+    p_nome.add_argument("--material")
+    p_snap = comandos.add_parser("snap", help="filamento mais parecido com cada hex")
+    p_snap.add_argument("cores", nargs="+")
+    p_snap.add_argument("--material")
+    p_iniciar = comandos.add_parser("iniciar", help="grava o catálogo padrão em cores.json")
+    p_iniciar.add_argument("--forcar", action="store_true", help="sobrescreve o que existe")
+    args = parser.parse_args(argv)
+
+    arquivo_config = config.caminho_config()
+    caminho = caminho_catalogo(arquivo_config)
+    if args.comando == "iniciar":
+        if caminho.is_file() and not args.forcar:
+            config.imprimir_json({"erro": f"{caminho} já existe; use --forcar para trocar"})
+            return 2
+        config.gravar_json(caminho, CATALOGO_PADRAO)
+        config.imprimir_json({"arquivo": str(caminho), "filamentos": len(CATALOGO_PADRAO)})
+        return 0
+
+    filamentos, origem, aviso = catalogo(arquivo_config)
+    saida = {"arquivo": str(caminho), "origem": origem}
+    if aviso:
+        saida["aviso"] = aviso
+    codigo = 0
+    if args.comando == "listar":
+        saida["filamentos"] = _do_material(filamentos, args.material)
+    elif args.comando == "nome":
+        saida["filamentos"], saida["nao_encontrados"] = [], []
+        for nome in args.nomes:
+            achado = por_nome(nome, filamentos, args.material)
+            if achado:
+                saida["filamentos"].append(achado)
+            else:
+                saida["nao_encontrados"].append(
+                    {"nome": nome, "parecidos": nomes_parecidos(nome, filamentos)})
+                codigo = 2
+    else:
+        try:
+            saida["cores"] = conferir_cores(args.cores, filamentos, args.material)
+        except ValueError as erro:
+            config.imprimir_json({"erro": str(erro)})
+            return 2
+    config.imprimir_json(saida)
+    return codigo
+
+
+if __name__ == "__main__":
+    sys.exit(main())
