@@ -32,6 +32,8 @@ TEXTO_PROP_MAX = 0.6     # letra <= 60% da altura livre
 COR_PLACA = '#ffffff'
 COR_TEXTO = '#b8860b'
 CHANFRO_BASE = 0.5     # aresta de baixo, contra o pé de elefante; 0 desliga
+ACABAMENTO_TOPO = 'fillet'  # aresta de cima: 'fillet', 'chanfro' ou 'nenhum'
+ACABAMENTO_MM = 0.8    # menor que MARGEM; vale para placa e pés
 # ----------------------------------------------------------------------------
 
 HELPERS = r'<pasta da skill>/helpers'   # o agente troca pela pasta real da skill
@@ -91,6 +93,7 @@ def run(context):
     placa = ext.addSimple(sk.profiles.item(0), VI.createByString('base'), NB).bodies.item(0)
     placa.name = 'slot1_placa'
     kit.chanfro_base(placa, CHANFRO_BASE, espessura)
+    kit.acabamento_topo(placa, ACABAMENTO_TOPO, ACABAMENTO_MM, MARGEM, espessura)
     kit.colorir(placa, COR_PLACA)
 
     sk2 = root.sketches.add(kit.plano_em(root, 'base'))
@@ -123,6 +126,7 @@ def run(context):
         ri.participantBodies = [pe]
         ext.add(ri)
         kit.chanfro_base(pe, CHANFRO_BASE, None)
+        kit.acabamento_topo(pe, ACABAMENTO_TOPO, ACABAMENTO_MM, None, (PE[1] - rasgo) / 2)
         kit.colorir(pe, COR_PLACA)
 
     app.activeViewport.fit()

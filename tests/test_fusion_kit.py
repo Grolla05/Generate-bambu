@@ -112,6 +112,44 @@ def test_chanfro_nao_come_a_peca_fina():
         kit.checar_chanfro(0.6, 1.0)
 
 
+@pytest.mark.parametrize("modo", ["fillet", "chanfro"])
+def test_acabamento_que_cabe_na_margem(modo):
+    assert kit.checar_acabamento(modo, 0.8, margem_mm=3.0, espessura_mm=3.0) == 0.8
+
+
+def test_acabamento_nenhum_ou_zero_desliga():
+    assert kit.checar_acabamento("nenhum", 0.8, margem_mm=0.1) == 0
+    assert kit.checar_acabamento("fillet", 0, margem_mm=0.1) == 0
+
+
+def test_acabamento_padrao_na_faixa_da_issue():
+    assert kit.ACABAMENTO_TOPO in kit.ACABAMENTOS
+    assert 0.5 <= kit.ACABAMENTO_MM <= 1.0
+
+
+@pytest.mark.parametrize("mm,margem", [(1.0, 1.0), (1.2, 1.0)])
+def test_acabamento_que_nao_cabe_na_margem_para(mm, margem):
+    """Raio >= margem até o relevo: o relevo ficaria pendurado sobre a curva."""
+    with pytest.raises(ValueError, match="pendurado sobre a curva"):
+        kit.checar_acabamento("fillet", mm, margem_mm=margem)
+
+
+def test_acabamento_modo_desconhecido():
+    with pytest.raises(ValueError, match="fillet, chanfro, nenhum"):
+        kit.checar_acabamento("arredondado", 0.8)
+
+
+@pytest.mark.parametrize("mm", [-0.1, kit.ACABAMENTO_MAX + 0.1])
+def test_acabamento_fora_da_faixa(mm):
+    with pytest.raises(ValueError):
+        kit.checar_acabamento("chanfro", mm)
+
+
+def test_acabamento_nao_come_a_parede_fina():
+    with pytest.raises(ValueError, match="metade da espessura"):
+        kit.checar_acabamento("fillet", 0.8, espessura_mm=1.56)
+
+
 def test_arial_de_6_mm_avisa_traco_fino():
     assert kit.traco_estimado("Arial", 6.0) == pytest.approx(0.54)
     assert "pode sumir" in kit.aviso_traco("Arial", 6.0)

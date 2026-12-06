@@ -31,6 +31,8 @@ VAO = 10.0             # distância entre caixa e tampa na mesa
 COR_CAIXA = '#34495e'
 COR_TAMPA = None       # None = cor da caixa (1 slot, sem troca); outra cor = slot2
 CHANFRO_BASE = 0.5     # aresta de baixo, contra o pé de elefante; 0 desliga
+ACABAMENTO_TOPO = 'fillet'  # aresta de cima: 'fillet', 'chanfro' ou 'nenhum'
+ACABAMENTO_MM = 0.6    # na boca da caixa; menor que meia parede
 # ----------------------------------------------------------------------------
 
 HELPERS = r'<pasta da skill>/helpers'   # o agente troca pela pasta real da skill
@@ -103,6 +105,7 @@ def run(context):
     root.features.shellFeatures.add(si)
     # depois do shell: só o contorno de fora fica em z = 0
     kit.chanfro_base(caixa, CHANFRO_BASE, parede)
+    kit.acabamento_topo(caixa, ACABAMENTO_TOPO, ACABAMENTO_MM, None, parede)
     kit.colorir(caixa, COR_CAIXA)
 
     # tampa, ao lado da caixa em x

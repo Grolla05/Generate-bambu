@@ -23,6 +23,8 @@ ESPESSURA_CAMADAS = 50  # 50 x 0,12 = 6,00 mm
 PONTOS_FLANCO = 6
 COR = '#e67e22'
 CHANFRO_BASE = 0.5     # aresta de baixo, contra o pé de elefante; 0 desliga
+ACABAMENTO_TOPO = 'chanfro'  # aresta de cima: 'fillet', 'chanfro' ou 'nenhum'
+ACABAMENTO_MM = 0.4    # na ponta do dente (~1,4 mm de largura no módulo 2)
 # ----------------------------------------------------------------------------
 
 HELPERS = r'<pasta da skill>/helpers'   # o agente troca pela pasta real da skill
@@ -119,6 +121,7 @@ def run(context):
                           NB).bodies.item(0)
     corpo.name = 'slot1_engrenagem'
     kit.chanfro_base(corpo, CHANFRO_BASE, ESPESSURA_CAMADAS * CAMADA)
+    kit.acabamento_topo(corpo, ACABAMENTO_TOPO, ACABAMENTO_MM, None, ESPESSURA_CAMADAS * CAMADA)
     kit.colorir(corpo, COR)
 
     app.activeViewport.fit()

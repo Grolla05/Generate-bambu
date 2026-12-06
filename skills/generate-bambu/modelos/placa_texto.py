@@ -31,6 +31,8 @@ COR_BASE = '#ffffff'
 COR_MOLDURA = '#222222'
 COR_TEXTO = '#222222'
 CHANFRO_BASE = 0.5     # aresta de baixo, contra o pé de elefante; 0 desliga
+ACABAMENTO_TOPO = 'fillet'  # aresta de cima: 'fillet', 'chanfro' ou 'nenhum'
+ACABAMENTO_MM = 0.8    # menor que RECUO: a moldura não fica sobre a curva
 # ----------------------------------------------------------------------------
 
 HELPERS = r'<pasta da skill>/helpers'   # o agente troca pela pasta real da skill
@@ -87,6 +89,7 @@ def run(context):
     placa = ext.addSimple(sk.profiles.item(0), VI.createByString('base'), NB).bodies.item(0)
     placa.name = 'slot1_base'
     kit.chanfro_base(placa, CHANFRO_BASE, BASE_CAMADAS * CAMADA)
+    kit.acabamento_topo(placa, ACABAMENTO_TOPO, ACABAMENTO_MM, RECUO, BASE_CAMADAS * CAMADA)
     kit.colorir(placa, COR_BASE)
 
     plano = kit.plano_em(root, 'base')

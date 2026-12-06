@@ -183,6 +183,16 @@ chamam `kit.chanfro_base(corpo, CHANFRO_BASE)`: arestas com z = 0 (contorno e fu
 `chamferFeatures.createInput2()` + `addEqualDistanceChamferEdgeSet`. Ordem: depois do
 fillet vertical e do shell, antes das camadas de cor. A validação 1c avisa aresta de
 baixo sem chanfro.
+
+Aresta de **cima** viva corta a mão, lasca e marca as camadas. Os modelos chamam
+`kit.acabamento_topo(corpo, ACABAMENTO_TOPO, ACABAMENTO_MM, margem, espessura)`:
+fillet (0,5–1 mm) ou chanfro (0,4–0,6 mm) nas arestas do plano mais alto do corpo
+(z máximo: contorno, furo, rasgo, boca da caixa), ou `'nenhum'`. Ordem: depois do
+fillet vertical, do shell e do `chanfro_base`, **antes** do relevo. O raio precisa
+ser menor que a margem até o relevo (`RECUO`, `MARGEM`): o fillet ocupa essa faixa,
+e o relevo em cima dela fica pendurado sobre a curva. `kit.checar_acabamento()`
+para com erro antes de criar a feature, e também se o acabamento comer metade da
+espessura (placa, parede).
 Rosca de verdade: `threadFeatures` (o parafuso ainda pede folga de 0,3 mm).
 
 ---
