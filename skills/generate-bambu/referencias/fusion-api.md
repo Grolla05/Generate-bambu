@@ -764,6 +764,63 @@ na tampa da `caixa_tampa.py`.
 
 ---
 
+## Vaso em spline, torção e modo vaso
+
+Três opções do `modelos/vaso.py` (#68), todas desligadas por padrão, em cima do pé, da
+boca e do dreno da #67 e das texturas acima.
+
+**Spline** (`PERFIL = 'spline'`): `sketchFittedSplines.add` pelos `RAIOS`, em alturas
+iguais do pé à boca (`kit.alturas_dos_raios`). A parede de dentro é a mesma spline com
+cada ponto uma `PAREDE` para dentro (a spline do Fusion passa por pontos deslocados do
+mesmo jeito, então a parede horizontal fica igual em toda a altura). O balanço é
+conferido **em cada trecho da curva**, não só do pé à boca: antes do Fusion, na spline
+natural do kit (`kit.spline_natural` + `kit.checar_balanco_curva`); depois, na curva que
+o Fusion fez de verdade (`kit.amostrar_curva`, 200 pontos via `worldGeometry.evaluator`),
+que não é idêntica à natural (RAIOS da issue: 27,5° na natural, 28,7° no Fusion, e a
+barriga sai 0,2 mm mais larga). Sem pé, a spline começa 1 mm acima do piso, depois de
+um trecho reto.
+
+**Torção** (`TEXTURA = 'facetado'` + `TORCAO_GRAUS`): a mesma capa do facetado (F5), com
+o polígono de `FACETAS` lados girado aos poucos. `kit.secoes_torcidas` generaliza
+`kit.secoes_facetado` para perfil curvo e giro: com perfil reto e giro 0 dá as mesmas
+seções (o vaso continua usando a do F5 nesse caso). Saia e telhado não giram e ficam
+com a quina a 45°; o corpo gira por igual, uma seção a cada `PASSO_TORCAO` (3°) de giro
+e a cada 4 mm de perfil curvo, no máximo `SECOES_MAX` (40). `kit.facetado` aceita a
+seção `(z, apótema, giro°)` e faz o corpo num loft só por todas as seções do meio.
+Balanço, conta conservadora: `|dr/dz| / cos(180°/lados) + ω · apótema · tan(180°/lados)`
+(ω = giro por mm) até tan 45°. Hexágono gira menos que octógono no mesmo vaso: a face
+larga empurra mais.
+
+**Modo vaso** (`MODO_VASO = True`): o perfil revolvido fecha no eixo, maciço, sem
+parede, piso, canto nem boca arredondada; o topo é plano em `N * camada`. Feito para o
+*spiral vase mode*: o fatiador imprime só o contorno, uma linha, sem costura. Só vale
+com 1 cor e pede `spiral_mode` no fatiador; o JSON do modelo traz
+`modo_vaso.aviso` com isso, e o `fatiar.py` não muda. Dreno é recusado (viraria uma
+parede a mais no espiral).
+
+```python
+zs = kit.alturas_dos_raios(len(RAIOS), z_corpo, z_boca)
+kit.checar_balanco_curva(kit.spline_natural(RAIOS, zs), 'perfil em spline')
+col = adsk.core.ObjectCollection.create()
+for r, z in zip(RAIOS, zs):
+    col.add(P(cm(r), cm(-z), 0))                 # plano XZ: y do sketch = -z
+curva = sk.sketchCurves.sketchFittedSplines.add(col)
+# ... revolve ...
+amostras = kit.amostrar_curva(curva, 200)          # a spline que o Fusion fez
+kit.checar_balanco_curva(amostras, 'perfil em spline no Fusion')
+f = kit.secoes_torcidas(amostras_da_capa, 8, PAREDE, 45.0)
+kit.facetado(vaso, f['secoes'], 8, f['nucleo'])
+```
+
+Conferido no Fusion em 06/12/2026, todos `ok: true` na validação com `CURVA = True`:
+reto 8,3 s (primeira rodada, Fusion frio); facetado reto do F5, regressão, 1,8 s;
+spline 1,3 s; spline sem pé com dreno de 6 mm 1,1 s; spline + octógono
+torcido 45° (20 seções, balanço 37,6°) 11,5 s; reto + hexágono torcido 30° (13 seções,
+18,8°) 4,7 s; modo vaso em spline 1,1 s (um corpo, um shell). Fora por enquanto:
+nervuras e canais seguindo a spline (o script recusa e pede `'lisa'` ou `'facetado'`).
+
+---
+
 ## Placa de calibração
 
 Uma vez, antes de confiar nas medidas de encaixe. ~12 g, ~40 min.

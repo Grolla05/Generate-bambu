@@ -434,3 +434,27 @@ def test_lacunas_da_f11_ligadas_por_padrao():
     assert _param(_codigo(MODELOS / "engrenagem.py"), "CHAVETA")[0] > 0
     assert _param(_codigo(MODELOS / "suporte_celular.py"), "CABO") > 0
     assert _param(_codigo(MODELOS / "organizador_gaveta.py"), "EMPILHAVEL") is False
+
+
+def test_vaso_reto_por_padrao_e_spline_da_issue_passa_no_balanco():
+    """F6 (#68): spline, torção e modo vaso são opcionais; o padrão segue o vaso de antes."""
+    import fusion_kit
+
+    codigo = _codigo(MODELOS / "vaso.py")
+
+    def valor(nome):
+        return ast.literal_eval(re.search(rf"^{nome} = ([^#\n]+)", codigo, re.MULTILINE)
+                                .group(1).strip())
+
+    assert valor("PERFIL") == "reto" and valor("PERFIL") in fusion_kit.PERFIS_VASO
+    assert valor("TORCAO_GRAUS") == 0 and valor("MODO_VASO") is False
+    raios = valor("RAIOS")
+    altura = valor("ALTURA_CAMADAS") * 0.12
+    pts = fusion_kit.spline_natural(raios, fusion_kit.alturas_dos_raios(len(raios), 4.0,
+                                                                        altura - 0.8))
+    fusion_kit.checar_balanco_curva(pts)
+    fusion_kit.secoes_torcidas([p for p in pts if p[1] <= altura - 2.4], valor("FACETAS"),
+                               valor("PAREDE"), 45.0)
+    for chamada in ("sketchFittedSplines.add(", "kit.amostrar_curva(", "kit.secoes_torcidas(",
+                    "kit.checar_balanco_curva(", "spiral_mode"):
+        assert chamada in codigo
