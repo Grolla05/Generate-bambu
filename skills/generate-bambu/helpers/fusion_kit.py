@@ -1865,9 +1865,11 @@ def nervuras(body, pontos_rz, n, largura_mm, modo='relevo', compute='identico'):
 def facetado(body, secoes, lados, nucleo):
     """Capa poligonal de `lados` somada por fora de `body` (vaso facetado/low-poly).
 
-    `secoes` e `nucleo` vêm de `secoes_facetado`. Cada par de seções vira um loft entre
-    polígonos (faces planas, quina a 45° na saia); o núcleo cônico sai da capa e a capa
-    entra em `body` com `combineFeatures`. Devolve dict(capa, lados).
+    `secoes` e `nucleo` vêm de `secoes_facetado` ou de `secoes_torcidas` (F6). Seção é
+    (z, apótema) ou (z, apótema, giro em graus): o polígono gira junto (torção). A saia
+    (duas primeiras seções) e o telhado (duas últimas) são lofts próprios, com a quina a
+    45°; o corpo é um loft só por todas as seções do meio (liso, mesmo torcido). O núcleo
+    sai da capa e a capa entra em `body` com `combineFeatures`. Devolve dict(capa, lados).
     """
     comp = body.parentComponent
     feats = comp.features
@@ -1902,14 +1904,20 @@ def facetado(body, secoes, lados, nucleo):
         return feats.combineFeatures.add(ci)
 
     perfis = []
-    for z, apotema in secoes:
+    for secao in secoes:
+        z, apotema = secao[0], secao[1]
+        giro = math.radians(secao[2]) if len(secao) > 2 else 0.0
         sk, P = esboco(z)
         raio = apotema / c
-        _poligono(sk, P, [(raio * math.cos((2 * k + 1) * math.pi / lados),
-                           raio * math.sin((2 * k + 1) * math.pi / lados))
+        _poligono(sk, P, [(raio * math.cos((2 * k + 1) * math.pi / lados + giro),
+                           raio * math.sin((2 * k + 1) * math.pi / lados + giro))
                           for k in range(lados)])
         perfis.append(sk.profiles.item(0))
-    pedacos = [loft(par) for par in zip(perfis, perfis[1:], strict=False)]
+    if len(perfis) >= 4:      # saia, corpo (um loft por todas as do meio), telhado
+        grupos = [perfis[:2], perfis[1:-1], perfis[-2:]]
+    else:
+        grupos = [list(par) for par in zip(perfis, perfis[1:], strict=False)]
+    pedacos = [loft(g) for g in grupos]
     capa = pedacos[0]
     if len(pedacos) > 1:
         combinar(capa, pedacos[1:], op.JoinFeatureOperation)
@@ -1991,3 +1999,227 @@ def recartilhado(body, n, profundidade_mm=0.6, angulo_graus=90.0, centro=(0.0, 0
     comp = body.parentComponent
     m.update(feature=feat, padrao=_padrao_circular(comp, feat, n, _eixo_z(comp, centro), compute))
     return m
+
+
+# --- vaso em spline e torção (F6) -------------------------------------------
+# Perfil do vaso por pontos de controle (`sketchFittedSplines`) e capa poligonal torcida
+# (lofts entre polígonos girados aos poucos). O balanço é conferido ponto a ponto: o
+# perfil vem amostrado (raio, z) e todo trecho entre duas amostras passa por
+# `checar_balanco_curva`, não só a reta do pé à boca. A spline natural daqui é a
+# conferência antes do Fusion; no Fusion, a curva de verdade é amostrada com
+# `amostrar_curva` e conferida de novo (a spline do Fusion não é idêntica à natural).
+
+PERFIS_VASO = ('reto', 'spline')
+BALANCO_MAX_GRAUS = 45.0    # da vertical: acima disso a parede pede suporte (fdm-a1.md)
+PASSO_TORCAO = 3.0          # graus de giro entre duas seções vizinhas da capa torcida
+PASSO_Z_CURVA = 4.0         # mm entre seções quando o perfil é curvo
+SECOES_MAX = 40             # seções da capa; acima disso o loft arrasta o Fusion
+NUCLEO_MAX = 12             # círculos do núcleo (só precisa ficar no meio da parede)
+
+
+def alturas_dos_raios(n, z0, z1):
+    """Alturas iguais, de `z0` a `z1`, para `n` raios de controle (pé ... gargalo)."""
+    if isinstance(n, bool) or not isinstance(n, int) or n < 3:
+        raise ValueError(f'{n!r} raios: a spline pede ao menos 3 (pé, barriga, boca)')
+    if z1 <= z0:
+        raise ValueError('a spline precisa subir: z1 > z0')
+    return [z0 + (z1 - z0) * i / (n - 1) for i in range(n)]
+
+
+def spline_natural(raios, alturas, por_trecho=24):
+    """Amostras (raio, z) da spline cúbica natural r(z) pelos pontos de controle.
+
+    `alturas` crescentes, `raios` positivos. Devolve `por_trecho` amostras por trecho
+    entre dois pontos de controle, da primeira altura à última. É a conferência pura do
+    perfil: o Fusion passa a própria spline pelos mesmos pontos (parecida, não igual).
+    """
+    n = len(raios)
+    if n != len(alturas) or n < 3:
+        raise ValueError('raios e alturas: mesma quantidade, ao menos 3')
+    if any(r <= 0 for r in raios):
+        raise ValueError(f'raios {list(raios)}: todos precisam ser positivos')
+    h = [b - a for a, b in zip(alturas, alturas[1:], strict=False)]
+    if any(x <= 0 for x in h):
+        raise ValueError('alturas da spline precisam crescer sempre')
+    # segundas derivadas M, com M nas pontas = 0 (natural): sistema tridiagonal (Thomas)
+    m = [0.0] * n
+    if n > 2:
+        sub, diag, sup, d = [], [], [], []
+        for i in range(1, n - 1):
+            sub.append(h[i - 1])
+            diag.append(2 * (h[i - 1] + h[i]))
+            sup.append(h[i])
+            d.append(6 * ((raios[i + 1] - raios[i]) / h[i] - (raios[i] - raios[i - 1]) / h[i - 1]))
+        for i in range(1, len(diag)):
+            f = sub[i] / diag[i - 1]
+            diag[i] -= f * sup[i - 1]
+            d[i] -= f * d[i - 1]
+        x = [0.0] * len(diag)
+        x[-1] = d[-1] / diag[-1]
+        for i in range(len(diag) - 2, -1, -1):
+            x[i] = (d[i] - sup[i] * x[i + 1]) / diag[i]
+        m[1:-1] = x
+    pts = []
+    for i in range(n - 1):
+        za, zb, hi = alturas[i], alturas[i + 1], h[i]
+        for k in range(por_trecho + (i == n - 2)):
+            z = za + hi * k / por_trecho
+            r = (m[i] * (zb - z) ** 3 / (6 * hi) + m[i + 1] * (z - za) ** 3 / (6 * hi)
+                 + (raios[i] / hi - m[i] * hi / 6) * (zb - z)
+                 + (raios[i + 1] / hi - m[i + 1] * hi / 6) * (z - za))
+            pts.append((r, z))
+    return pts
+
+
+def balanco_da_curva(pontos_rz):
+    """Maior inclinação (graus da vertical) entre amostras vizinhas e o z onde ocorre.
+
+    Curva que desce (z volta para trás) dá mais de 90°: dobra, balanço puro.
+    """
+    if len(pontos_rz) < 2:
+        raise ValueError('curva com menos de 2 pontos')
+    pior, z_pior = 0.0, pontos_rz[0][1]
+    for (ra, za), (rb, zb) in zip(pontos_rz, pontos_rz[1:], strict=False):
+        if abs(rb - ra) < 1e-12 and abs(zb - za) < 1e-12:
+            continue
+        ang = math.degrees(math.atan2(abs(rb - ra), zb - za))
+        if ang > pior:
+            pior, z_pior = ang, (za + zb) / 2
+    return round(pior, 2), round(z_pior, 2)
+
+
+def checar_balanco_curva(pontos_rz, oque='perfil', limite=BALANCO_MAX_GRAUS):
+    """Inclinação máxima da curva em graus; acima de `limite` em qualquer trecho, ValueError."""
+    ang, z = balanco_da_curva(pontos_rz)
+    if ang > limite + 1e-6:
+        raise ValueError(f'{oque} a {ang:.0f}° da vertical perto de z {z:.1f} mm pede suporte: '
+                         'aproxime os raios vizinhos ou aumente a altura')
+    return ang
+
+
+def raio_em(pontos_rz, z):
+    """Raio da curva amostrada na altura `z` (interpolação linear; fora, prolonga a ponta)."""
+    if len(pontos_rz) < 2:
+        raise ValueError('curva com menos de 2 pontos')
+    if z <= pontos_rz[0][1]:
+        (ra, za), (rb, zb) = pontos_rz[0], pontos_rz[1]
+    elif z >= pontos_rz[-1][1]:
+        (ra, za), (rb, zb) = pontos_rz[-2], pontos_rz[-1]
+    else:
+        lo, hi = 0, len(pontos_rz) - 1
+        while hi - lo > 1:
+            meio = (lo + hi) // 2
+            if pontos_rz[meio][1] <= z:
+                lo = meio
+            else:
+                hi = meio
+        (ra, za), (rb, zb) = pontos_rz[lo], pontos_rz[hi]
+    if zb - za < 1e-12:
+        return ra
+    return ra + (rb - ra) * (z - za) / (zb - za)
+
+
+def secoes_torcidas(perfil_rz, lados, parede_mm, torcao_graus=0.0, recuo_mm=RECUO_FACETA,
+                    folga_mm=0.5, passo_graus=PASSO_TORCAO, passo_z_mm=PASSO_Z_CURVA,
+                    secoes_max=SECOES_MAX):
+    """Seções da capa facetada que segue um perfil qualquer e gira `torcao_graus`.
+
+    Generaliza `secoes_facetado` (F5) para perfil curvo (spline) e torção. `perfil_rz` é
+    a parede externa amostrada (raio, z), z crescente, do começo ao fim da capa. A face
+    do polígono fica tangente à parede (menos `recuo_mm`), a saia e o telhado não giram e
+    têm a quina a 45°, e o corpo gira por igual de baixo para cima, com seções a cada
+    `passo_graus` de giro e a cada `passo_z_mm` de perfil curvo (no máximo `secoes_max`).
+
+    Balanço, conta conservadora por seção: a quina do polígono abre |dr/dz| / cos(180°/
+    lados) por mm (como no F5) e a torção empurra a face ω · apótema · tan(180°/lados)
+    (ω = giro por mm). A soma passa de tan 45°, ValueError. Devolve dict(secoes=[(z,
+    apótema, giro°)], nucleo=[(z, raio)], balanco_graus, passo_graus, n_secoes,
+    sobra_canto_mm, parede_min_mm, lados, torcao_graus).
+    """
+    lo, hi = LADOS_FACETADO
+    if isinstance(lados, bool) or not isinstance(lados, int) or not lo <= lados <= hi:
+        raise ValueError(f'{lados!r} lados: use de {lo} a {hi}')
+    pts = [(float(r), float(z)) for r, z in perfil_rz]
+    if len(pts) < 2:
+        raise ValueError('perfil com menos de 2 pontos')
+    checar_balanco_curva(pts, 'parede do vaso')
+    z0, z1 = pts[0][1], pts[-1][1]
+    if z1 <= z0:
+        raise ValueError('trecho do facetado precisa subir: z final > z inicial')
+    parede_min = parede_que_sobra(parede_mm, recuo_mm, 'faceta')
+    c, tg = math.cos(math.pi / lados), math.tan(math.pi / lados)
+
+    def r(z):
+        return raio_em(pts, z)
+
+    def s(z, d=0.25):
+        za, zb = max(z0, z - d), min(z1, z + d)
+        return (r(zb) - r(za)) / (zb - za)
+
+    def apot(z):
+        return r(z) - recuo_mm
+
+    # saia: quina cresce 1 mm por mm (45°) de dentro da parede em z0 até o corpo em zj
+    canto0 = r(z0) - folga_mm * (1 - s(z0))
+    zj = z0 + folga_mm
+    for _ in range(40):
+        zj = z0 + apot(zj) / c - canto0
+    # telhado: a quina recolhe 1 mm por mm de zk até dentro da parede em z1
+    canto1 = r(z1) - folga_mm * (1 + s(z1))
+    zk = z1 - folga_mm
+    for _ in range(40):
+        zk = z1 - (apot(zk) / c - canto1)
+    if zk - zj < 1:
+        raise ValueError(f'trecho de {z1 - z0:.1f} mm curto para o facetado: '
+                         'vaso mais alto ou mais lados')
+    # perfil curvo entre zj e zk? (desvio da corda acima de 0,05 mm)
+    curvo = any(abs(rr - (r(zj) + (r(zk) - r(zj)) * (z - zj) / (zk - zj))) > 0.05
+                for rr, z in pts if zj < z < zk)
+    trechos = max(1, math.ceil(abs(torcao_graus) / passo_graus - 1e-9),
+                  math.ceil((zk - zj) / passo_z_mm) if curvo else 1)
+    trechos = min(trechos, secoes_max - 3)
+    zs = [zj + (zk - zj) * i / trechos for i in range(trechos + 1)]
+    omega = math.radians(torcao_graus) / (zk - zj)
+
+    def giro(z):
+        return torcao_graus * (z - zj) / (zk - zj)
+
+    # balanço: em cada seção e em cada amostra do perfil dentro do corpo
+    pior, z_pior = 0.0, zj
+    for z in sorted(set(zs + [z for _, z in pts if zj < z < zk])):
+        ang = math.degrees(math.atan(abs(s(z)) / c + abs(omega) * apot(z) * tg))
+        if ang > pior:
+            pior, z_pior = ang, z
+    if pior > BALANCO_MAX_GRAUS + 1e-6:
+        raise ValueError(f'facetado torcido a {pior:.0f}° da vertical perto de z {z_pior:.1f} '
+                         'mm pede suporte: menos torção, mais lados ou perfil mais em pé')
+    secoes = ([(z0, apot(zj) - (zj - z0) * c, 0.0)]
+              + [(z, apot(z), giro(z)) for z in zs]
+              + [(z1, apot(zk) - (z1 - zk) * c, torcao_graus)])
+    # núcleo no meio da parede, de 1 mm abaixo a 1 mm acima da capa
+    meio = parede_mm / 2
+    if curvo:
+        passo = max(1, math.ceil(len(zs) / (NUCLEO_MAX - 2)))
+        alturas = [z0 - 1] + zs[::passo] + ([zk] if zs[::passo][-1] != zk else []) + [z1 + 1]
+    else:
+        alturas = [z0 - 1, z1 + 1]
+    nucleo = [(z, r(z) - meio) for z in alturas]
+    return dict(secoes=[(round(z, 4), round(a, 4), round(g, 4)) for z, a, g in secoes],
+                nucleo=[(round(z, 4), round(rr, 4)) for z, rr in nucleo],
+                balanco_graus=round(pior, 1), passo_graus=round(torcao_graus / trechos, 2),
+                n_secoes=len(secoes),
+                sobra_canto_mm=round(max(apot(z) / c - r(z) for z in zs), 2),
+                parede_min_mm=parede_min, lados=lados, torcao_graus=torcao_graus)
+
+
+def amostrar_curva(curva, n=200):
+    """(raio, z) em mm de `n + 1` pontos de uma curva de sketch, de baixo para cima.
+
+    Lê a geometria no espaço do modelo (`worldGeometry`): raio = distância ao eixo Z.
+    É assim que o vaso confere o balanço da spline que o Fusion fez de verdade.
+    """
+    ev = curva.worldGeometry.evaluator
+    _, t0, t1 = ev.getParameterExtents()
+    _, pts = ev.getPointsAtParameters([t0 + (t1 - t0) * i / n for i in range(n + 1)])
+    rz = [(math.hypot(q.x, q.y) * 10, q.z * 10) for q in pts]
+    return rz if rz[0][1] <= rz[-1][1] else rz[::-1]
