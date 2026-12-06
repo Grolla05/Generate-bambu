@@ -3,7 +3,7 @@
 import time
 
 import pytest
-from agrupar_3mf import imprimibilidade, montar_3mf
+from agrupar_3mf import bandas_de_cor, imprimibilidade, montar_3mf
 
 # Cubo unitário com faces para fora.
 _V = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)]
@@ -146,9 +146,48 @@ def test_validar_cli_le_o_bruto_do_fusion(tmp_path, capsys):
     codigos = {p["codigo"] for p in rel["imprimibilidade"]}
     assert {"base_pequena", "slot_minusculo"} <= codigos  # cubos de 10 e 2 mm
     assert rel["avisos"] == len(rel["imprimibilidade"]) and rel["erros"] == 0
+    assert rel["bandas_cor"]["camadas_multicor"] == 17  # cubo de 2 mm ao lado, na mesa
 
 
 def test_validar_cli_entrada_invalida(tmp_path, capsys):
     import validar
 
     assert validar.main([str(tmp_path / "nada.3mf"), "--slots", "4"]) == 2
+
+
+def test_bandas_relevo_por_cima_troca_uma_vez_so():
+    base = _slot("slot1", _caixa(0, 0, 0, 60, 40, 3))
+    letra = _slot("slot2", _caixa(10, 10, 3, 20, 10, 0.84))
+
+    bandas = bandas_de_cor([base, letra])
+
+    assert bandas == {"camadas": 32, "camadas_multicor": 0, "trocas_estimadas": 1,
+                      "faixas_z": {"slot1": [[0.0, 3.0]], "slot2": [[3.0, 3.84]]}}
+
+
+def test_bandas_pecas_lado_a_lado_trocam_em_toda_camada_comum():
+    caixa = _slot("slot1", _caixa(0, 0, 0, 80, 60, 40.08))
+    tampa = _slot("slot2", _caixa(90, 0, 0, 80, 60, 8.04))
+
+    bandas = bandas_de_cor([caixa, tampa])
+
+    assert bandas["camadas"] == 334
+    assert bandas["camadas_multicor"] == 67
+    assert bandas["trocas_estimadas"] == 67
+
+
+def test_bandas_veem_o_buraco_entre_pedacos_do_mesmo_slot():
+    """No 3MF agrupado o slot é uma malha só: a caixa dele cobriria o vão."""
+    baixo_e_cima = _slot("slot1", _caixa(0, 0, 0, 20, 20, 1.2), _caixa(0, 0, 2.4, 20, 20, 1.2))
+    meio = _slot("slot2", _caixa(0, 0, 1.2, 20, 20, 1.2))
+
+    bandas = bandas_de_cor([baixo_e_cima, meio])
+
+    assert bandas["faixas_z"]["slot1"] == [[0.0, 1.2], [2.4, 3.6]]
+    assert bandas["camadas_multicor"] == 0
+    assert bandas["trocas_estimadas"] == 2
+
+
+def test_bandas_sem_malha():
+    assert bandas_de_cor([]) == {"camadas": 0, "camadas_multicor": 0,
+                                 "trocas_estimadas": 0, "faixas_z": {}}

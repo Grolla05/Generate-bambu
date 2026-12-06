@@ -259,3 +259,99 @@ def test_validacao_nao_avisa_relevo_em_cima_da_base():
     ])
 
     assert resultado["trocas_por_regiao"] == {}
+
+
+def test_validacao_conta_camadas_por_faixa_de_cor():
+    resultado = _validar([
+        _corpo("slot1_base"),
+        _corpo("slot2_texto_1", z0=0.12, z1=0.204, cor="cor_#ffffff"),
+    ])
+
+    assert resultado["camadas"] == 17
+    assert resultado["camadas_multicor"] == 0
+    assert resultado["trocas_estimadas"] == 1
+    assert resultado["faixas_z"] == {"slot1": [[0.0, 1.2]], "slot2": [[1.2, 2.04]]}
+    assert resultado["sugestoes"] == []
+    assert not any("mais de uma cor" in a for a in resultado["avisos"])
+
+
+def test_validacao_conta_camadas_multicor_das_pecas_separadas():
+    resultado = _validar([
+        _corpo("slot1_caixa", z1=0.48),
+        _corpo("slot2_tampa", z1=0.24, cor="cor_#ffffff", x0=2),
+    ])
+
+    assert resultado["camadas"] == 40
+    assert resultado["camadas_multicor"] == 20
+    assert resultado["trocas_estimadas"] == 20
+    assert any("20 de 40 camadas com mais de uma cor" in a for a in resultado["avisos"])
+    assert resultado["sugestoes"] == []  # o aviso de troca por região já diz o que fazer
+
+
+def test_validacao_junta_faixas_do_mesmo_slot():
+    resultado = _validar([
+        _corpo("slot1_a", z1=0.12),
+        _corpo("slot1_b", z0=0.12, z1=0.24),
+        _corpo("slot1_c", z0=0.36, z1=0.48),
+    ])
+
+    assert resultado["faixas_z"] == {"slot1": [[0.0, 2.4], [3.6, 4.8]]}
+    assert resultado["camadas"] == 40
+    assert resultado["trocas_estimadas"] == 0
+
+
+def test_validacao_conta_trocas_com_tres_cores_na_camada():
+    resultado = _validar([
+        _corpo("slot1_a", z1=0.12),
+        _corpo("slot2_b", z1=0.12, cor="cor_#ffffff", x0=2),
+        _corpo("slot3_c", z1=0.12, cor="cor_#ff0000", x0=4),
+    ])
+
+    assert resultado["camadas_multicor"] == 10
+    assert resultado["trocas_estimadas"] == 20
+
+
+def test_validacao_sugere_subir_o_texto_que_comeca_dentro_da_base():
+    resultado = _validar([
+        _corpo("slot1_base", z1=0.3),
+        _corpo("slot2_texto_1", z0=0.18, z1=0.384, cor="cor_#ffffff"),
+        _corpo("slot2_texto_2", z0=0.18, z1=0.384, cor="cor_#ffffff"),
+    ])
+
+    assert resultado["camadas_multicor"] == 10
+    assert resultado["trocas_estimadas"] == 11  # 10 dentro das camadas + a da faixa final
+    assert resultado["sugestoes"] == [
+        "slot2 começa 10 camada(s) abaixo do topo do slot1: comece em z = 3.0 mm "
+        "(por cima) e corte essas trocas"
+    ]
+
+
+def test_validacao_nao_sugere_subir_cor_embutida_rente():
+    resultado = _validar([
+        _corpo("slot1_base", z1=0.3),
+        _corpo("slot2_texto_1", z0=0.24, z1=0.3, cor="cor_#ffffff"),
+    ])
+
+    assert resultado["camadas_multicor"] == 5
+    assert not any("abaixo do topo" in s for s in resultado["sugestoes"])
+    assert any("faixa de z própria" in s for s in resultado["sugestoes"])
+
+
+def test_validacao_sugere_juntar_slots_da_mesma_cor():
+    resultado = _validar([
+        _corpo("slot1_base"),
+        _corpo("slot2_texto_1", z0=0.12, z1=0.204),
+    ])
+
+    assert resultado["sugestoes"] == ["slot1, slot2 com a mesma cor #112233: junte num slot só"]
+
+
+def test_validacao_sugere_faixas_para_cores_lado_a_lado():
+    resultado = _validar([
+        _corpo("slot1_esquerda", z1=0.24),
+        _corpo("slot2_direita", z1=0.24, cor="cor_#ffffff", x0=1),
+    ])
+
+    assert resultado["trocas_por_regiao"] == {}
+    assert resultado["camadas_multicor"] == 20
+    assert any("faixa de z própria" in s for s in resultado["sugestoes"])
