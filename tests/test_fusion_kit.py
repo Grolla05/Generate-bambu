@@ -175,3 +175,64 @@ def test_limites_de_traco_iguais_aos_do_validar():
 
     assert kit.PAREDE_AVISO_MM == ag.PAREDE_AVISO_MM
     assert kit.PAREDE_ERRO_MM == ag.PAREDE_ERRO_MM
+
+
+# --- câmera do 1d (zoom no detalhe e corte) ---------------------------------
+
+def test_juntar_caixas_pega_os_extremos():
+    assert kit.juntar_caixas([(0, 0, 0, 1, 1, 1), (-2, 0.5, 0, 0.5, 3, 0.2)]) == \
+        (-2, 0, 0, 1, 3, 1)
+
+
+def test_juntar_caixas_recusa_lista_vazia():
+    with pytest.raises(ValueError):
+        kit.juntar_caixas([])
+
+
+def test_zoom_de_cima_centra_e_texto_fica_em_pe():
+    # texto de 40 x 15 mm em cima de uma base: olha de +z, com +y para cima na imagem
+    c = kit.camera_na_caixa((0, 0, 3, 40, 15, 3.84), "cima", margem=1.2, aspecto=1.6)
+    assert c["alvo"] == pytest.approx((20, 7.5, 3.42))
+    assert c["olho"][:2] == pytest.approx((20, 7.5))
+    assert c["olho"][2] > 3.84
+    assert c["cima"] == pytest.approx((0, 1, 0))
+    # 40 / 1,6 = 25 > 15: a largura aperta; 20% de respiro
+    assert c["largura"] == pytest.approx(48)
+    assert c["altura"] == pytest.approx(30)
+
+
+def test_zoom_alto_e_estreito_e_limitado_pela_altura():
+    c = kit.camera_na_caixa((0, 0, 0, 10, 40, 1), "cima", margem=1.0, aspecto=1.6)
+    assert c["altura"] == pytest.approx(40)
+    assert c["largura"] == pytest.approx(64)
+
+
+def test_vista_de_baixo_olha_de_menos_z():
+    c = kit.camera_na_caixa((0, 0, 0, 60, 30, 3.84), "baixo")
+    assert c["olho"][2] < 0
+    assert c["olho"][:2] == pytest.approx((30, 15))
+
+
+def test_vista_por_vetor_tem_z_para_cima():
+    c = kit.camera_na_caixa((0, 0, 0, 80, 60, 40), (1, -0.6, 0.8))
+    assert c["cima"][2] > 0
+    assert sum(v * v for v in c["cima"]) == pytest.approx(1)
+
+
+@pytest.mark.parametrize("vista", sorted(kit.VISTAS))
+def test_toda_vista_enquadra_a_caixa_inteira(vista):
+    caixa = (0, 0, 0, 80, 60, 40)
+    c = kit.camera_na_caixa(caixa, vista, margem=1.0, aspecto=1.6)
+    assert c["largura"] == pytest.approx(1.6 * c["altura"])
+    assert c["altura"] <= (80 ** 2 + 60 ** 2 + 40 ** 2) ** 0.5   # nunca maior que a diagonal
+    assert max(c["largura"], c["altura"]) >= 40                   # o menor lado sempre cabe
+
+
+def test_margem_menor_que_1_corta_o_detalhe():
+    with pytest.raises(ValueError):
+        kit.camera_na_caixa((0, 0, 0, 1, 1, 1), "cima", margem=0.9)
+
+
+def test_vista_sem_direcao_e_recusada():
+    with pytest.raises(ValueError):
+        kit.camera_na_caixa((0, 0, 0, 1, 1, 1), (0, 0, 0))

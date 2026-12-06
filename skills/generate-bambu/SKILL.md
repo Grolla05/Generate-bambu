@@ -49,7 +49,7 @@ Arquivos desta skill (leia sob demanda):
 |---|---|
 | `referencias/fusion-api.md` | peça no Fusion — receitas testadas de script, validação, cor, exportação |
 | `modelos/` | peça no Fusion que casa com chaveiro, porta-copo, placa com texto, vaso, caixa com tampa, engrenagem, suporte de celular, tag de mala, organizador de gaveta, porta-cartão ou plaquinha de mesa — ponto de partida (o README diz quais ainda não rodaram no Fusion) |
-| `helpers/fusion_kit.py` | peça no Fusion — funções comuns dos modelos (cor, texto, arestas); o modelo importa |
+| `helpers/fusion_kit.py` | peça no Fusion — funções comuns dos modelos (cor, texto, arestas) e a câmera do 1d (zoom, corte); o modelo importa |
 | `referencias/blender-api.md` | peça no Blender — receitas testadas |
 | `helpers/blender_3mf.py` | peça no Blender — importe no script |
 | `scripts/detectar_modeladores.py` | passo 0 — qual modelador usar |
@@ -62,6 +62,7 @@ Arquivos desta skill (leia sob demanda):
 | `scripts/status.py` | passo 6 e depois — só leitura, e só se o usuário pedir |
 | `scripts/registro.py` | depois do passo 6 — linha pronta para levar a uma nota |
 | `scripts/config.py` | pasta de saída, Bambu Studio, máquina, projeto do Fusion |
+| `scripts/cores.py` | passo 0 e 1 — cores do catálogo de filamentos: nome → hex, hex livre → filamento mais parecido |
 | `referencias/bambu-cliques.md` | plano B, se o passo 4 falhar |
 | `referencias/fdm-a1.md` | ao decidir espessura, folga, orientação, balanço |
 | `referencias/boas-praticas.md` | passo 4 — de onde vêm o perfil e os ajustes do `--intencao` |
@@ -102,6 +103,14 @@ mostre**.
 **3. Quantas cores?** O limite é `maquina.slots`: 4 no AMS e no AMS Lite. Uma cor
 = um `slotN` = um objeto no 3MF = um filamento. Acima de 2 cores, avise do custo de
 purga.
+
+**Cada cor é um filamento do catálogo**, nunca um hex inventado: a prévia do passo 2
+precisa mostrar a cor que vai sair. `python scripts/cores.py listar` dá os filamentos
+(`~/.generate-bambu/cores.json`; com `origem: "padrao"` é o PLA Basic da loja, não os
+carretéis do usuário — diga isso). Escolha pelo nome com `cores.py nome "Jade White"`
+e use o `cor` que ele devolve em `cor_#rrggbb` e nos `COR_*` do modelo. Cor pedida
+em hex (ou já no modelo) passa por `cores.py snap "#e8b647"`: se vier `aviso`, use o
+filamento sugerido e passe o aviso adiante, com o nome e o ΔE.
 
 **4. Cabe na mesa?** O limite é `maquina.limite_mm` nos três eixos: 250 mm na A1 e na
 P1S, 175 mm na A1 mini. Peça maior: diga na primeira resposta e proponha dividir ou
@@ -179,8 +188,8 @@ Contrato de corpos — é dele que o resto do fluxo depende:
   entre cores.
 - **Nome `slotN_descricao`** (`slot1_base`, `slot2_detalhe`, `slot3_texto_4`).
   O N é o slot do AMS; todos os corpos do mesmo slot têm a mesma cor.
-- **Appearance `cor_#rrggbb`** em todo corpo (receita em `fusion-api.md`).
-  É ela que leva a cor para o 3MF.
+- **Appearance `cor_#rrggbb`** em todo corpo (receita em `fusion-api.md`), com o
+  hex de um filamento do catálogo (passo 0, item 3). É ela que leva a cor para o 3MF.
 - Texto vira um corpo por letra e não dá para unir: nomeie todas com o mesmo
   `slotN_` — o passo 3 junta.
 - Termine o último script com `app.activeViewport.fit()`.
@@ -208,9 +217,20 @@ Item com `nivel: "erro"`: conserte antes de mostrar. Os avisos entram no texto d
 Os limites vêm de `fdm-a1.md`.
 
 **1d. Conferir com os olhos e salvar.** Screenshots `iso-top-right`, `front`
-e `top` com `fusion_mcp_read` (`queryType: "screenshot"`). Olhe de verdade:
-o relevo está em cima da base, o texto legível e no lugar, o furo onde
-deveria? Se algo destoar do pedido, conserte e tire de novo. Se o seu agente
+e `top` com `fusion_mcp_read` (`queryType: "screenshot"`), mais a **vista do
+fundo** (`back` com Y para cima), sempre: todo modelo tem chanfro de base. Depois,
+de perto (receitas em `fusion-api.md`, seção Screenshot): **zoom no detalhe**,
+no texto ou no menor detalhe, e, em peça oca (caixa, vaso, organizador), a **vista
+em corte**, apagada logo depois. Olhe de verdade, item por item:
+
+- margens iguais dos dois lados, e do texto até a borda;
+- texto centrado no olho, legível, sem letra cortada ou encostada;
+- bordas tratadas: chanfro embaixo, sem aresta viva onde a mão pega;
+- nada fora da base nem pendurado; relevo em cima da base, furo onde deveria;
+- parede, piso e aba com espessura de verdade (no corte);
+- proporção: letra, furo e borda nem espremidos nem perdidos na peça.
+
+Se algo destoar do pedido, conserte e tire de novo. Se o seu agente
 não enxergar a imagem que o MCP devolve, diga isso e peça para o usuário
 conferir esses pontos no Fusion. Então salve o documento no projeto de
 `fusion.projeto`, com o nome da peça em duas a quatro palavras — nunca "Peça" ou
@@ -218,8 +238,8 @@ conferir esses pontos no Fusion. Então salve o documento no projeto de
 
 **1e. Escreva o texto curto:** diga que a peça está aberta no Fusion para ele
 girar e inspecionar; o que é em uma frase; **dimensões finais em mm** nos três
-eixos; cada slot com cor, altura e número de camadas; os ajustes de camada que
-houve; e os avisos que importam, incluindo os de imprimibilidade do 1c.
+eixos; cada slot com o nome do filamento (`PLA Jade White`), altura e número de
+camadas; os ajustes de camada que houve; e os avisos que importam, incluindo os de imprimibilidade do 1c.
 
 ---
 
