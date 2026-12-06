@@ -172,6 +172,18 @@ def camera_na_caixa(caixa, vista='cima', margem=1.2, aspecto=1.6):
                 altura=altura)
 
 
+def x_tangente(pontos, cy, raio):
+    """x do centro de um círculo de `raio` na altura `cy`, à esquerda de `pontos`,
+    encostando no mais próximo (argola tangente à primeira letra). Tudo em mm.
+
+    Só conta ponto a menos de `raio` de `cy` na vertical: os outros nunca encostam.
+    """
+    xs = [x - (raio * raio - (y - cy) ** 2) ** 0.5 for x, y in pontos if abs(y - cy) < raio]
+    if not xs:
+        raise ValueError(f'nenhum ponto a menos de {raio} mm da altura {cy} mm')
+    return min(xs)
+
+
 # --- funções do Fusion ------------------------------------------------------
 
 def documento_novo():
@@ -388,3 +400,66 @@ def vista_em_corte_fim(root):
     for k in reversed(range(sa.count)):
         sa.item(k).deleteMe()
     adsk.core.Application.get().activeViewport.fit()
+
+
+
+def contorno_offset(root, perfis, offset_mm, raio_canto=0.0):
+    """Sketch novo, no plano da mesa, com o contorno de fora de `perfis` deslocado
+    `offset_mm` (> 0 para fora, < 0 para dentro). Devolve (sketch, pontos).
+
+    `perfis`: perfil, SketchText ou ObjectCollection. Vira um corpo provisório; o
+    contorno de fora do fundo de cada corpo é projetado e deslocado (o miolo de o, a,
+    e fica de fora: vira base junto). O offset do Fusion estica as curvas no canto
+    agudo (ponta do e vira espinho): `raio_canto` arredonda antes os cantos verticais
+    vivos. Offset para fora e depois para dentro fecha fresta estreita (pernas do A).
+    `pontos` são (x, y) em mm amostrados no contorno de fora, antes do offset, para
+    posicionar o que encosta nele (argola). Corpo e curvas projetadas são removidos.
+    """
+    P = adsk.core.Point3D.create
+    tmp = root.features.extrudeFeatures.addSimple(
+        perfis, adsk.core.ValueInput.createByString('1 mm'),
+        adsk.fusion.FeatureOperations.NewBodyFeatureOperation)
+    corpos = list(tmp.bodies)
+    if raio_canto:
+        vivas = adsk.core.ObjectCollection.create()
+        for corpo in corpos:
+            for ed in arestas_verticais(corpo):
+                meio = ed.pointOnEdge
+                n = [f.evaluator.getNormalAtPoint(meio)[1] for f in ed.faces]
+                if len(n) == 2 and n[0].dotProduct(n[1]) < 0.985:   # > ~10 graus
+                    vivas.add(ed)
+        if vivas.count:
+            fi = root.features.filletFeatures.createInput()
+            fi.edgeSetInputs.addConstantRadiusEdgeSet(
+                vivas, adsk.core.ValueInput.createByString(f'{raio_canto} mm'), True)
+            root.features.filletFeatures.add(fi)
+    sk = root.sketches.add(root.xYConstructionPlane)
+    lacos, pontos = [], []
+    for corpo in corpos:
+        fundo = next(f for f in corpo.faces
+                     if f.geometry.surfaceType == adsk.core.SurfaceTypes.PlaneSurfaceType
+                     and abs(f.boundingBox.maxPoint.z) < 1e-6)
+        col = adsk.core.ObjectCollection.create()
+        for ed in next(lp for lp in fundo.loops if lp.isOuter).edges:
+            ev = ed.evaluator
+            _, t0, t1 = ev.getParameterExtents()
+            _, pts = ev.getStrokes(t0, t1, cm(0.05))
+            # reta vem só com as pontas: adensa a cada ~0,2 mm
+            for a, b in zip(pts, pts[1:], strict=False):
+                k = max(1, int(a.distanceTo(b) * 10 / 0.2))
+                pontos += [((a.x + (b.x - a.x) * j / k) * 10, (a.y + (b.y - a.y) * j / k) * 10)
+                           for j in range(k + 1)]
+            for e in sk.project(ed):
+                col.add(e)
+        bb = fundo.boundingBox
+        lado = (P(bb.minPoint.x - 1, bb.minPoint.y - 1, 0) if offset_mm > 0
+                else fundo.pointOnFace)
+        lacos.append((col, P(lado.x, lado.y, 0)))
+    for col, lado in lacos:
+        sk.offset(col, lado, cm(abs(offset_mm)))
+    for col, _ in lacos:
+        for e in list(col):
+            e.deleteMe()
+    for corpo in corpos:
+        root.features.removeFeatures.add(corpo)
+    return sk, pontos

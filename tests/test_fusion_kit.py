@@ -198,3 +198,17 @@ def test_margem_menor_que_1_corta_o_detalhe():
 def test_vista_sem_direcao_e_recusada():
     with pytest.raises(ValueError):
         kit.camera_na_caixa((0, 0, 0, 1, 1, 1), (0, 0, 0))
+
+
+def test_x_tangente_encosta_no_ponto_mais_proximo():
+    # ponto na mesma altura: centro a um raio à esquerda
+    assert kit.x_tangente([(10.0, 0.0), (20.0, 0.0)], 0.0, 3.0) == pytest.approx(7.0)
+    # ponto 3 mm acima com raio 5: encosta a 4 mm na horizontal
+    assert kit.x_tangente([(10.0, 3.0)], 0.0, 5.0) == pytest.approx(6.0)
+    # ponto mais à esquerda, mas longe na vertical, não conta
+    assert kit.x_tangente([(2.0, 9.0), (10.0, 0.0)], 0.0, 3.0) == pytest.approx(7.0)
+
+
+def test_x_tangente_sem_ponto_na_faixa():
+    with pytest.raises(ValueError):
+        kit.x_tangente([(0.0, 10.0)], 0.0, 3.0)
