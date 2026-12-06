@@ -28,7 +28,7 @@ na primeira vez que usar uma delas, rode, valide e confira as vistas antes de mo
 | `porta_copo.py` | disco Ø90 com borda em relevo e texto embutido rente | 1 disco, 2 borda + texto | `DIAMETRO`, `TEXTO`, `ESTILO_COR`, `BORDA_CAMADAS`, `TEXTO_CAMADAS` | copo apoia só no anel, sobre disco liso (texto embutido); em `'relevo'`, borda 3 camadas acima do texto; chanfro antes do relevo |
 | `placa_texto.py` | letreiro 150 × 50 mm com moldura e contorno opcional do texto | 1 placa, 2 moldura, texto e contorno no slot da cor (novo se a cor for outra) | `TEXTO`, `LARGURA`, `ALTURA`, `COR_TEXTO`, `CONTORNO_MM`, `COR_CONTORNO` | texto que transborda a caixa do `setAsMultiLine`; slot do texto e do contorno segue a cor |
 | `vaso.py` | vaso de revolução, 80 mm, com pé recuado, boca arredondada e dreno opcional | 1 vaso | `ALTURA_CAMADAS`, `RAIO_BASE`, `RAIO_TOPO`, `PAREDE`, `PE_CAMADAS`, `PE_RECUO`, `DRENO_MM` | Y do sketch é −Z no plano XZ; recusa qualquer trecho do perfil acima de 45° (degrau do pé a 45°); canto piso/parede em arco encolhe até caber |
-| `caixa_tampa.py` | caixa 80 × 60 × 40 mm e tampa de encaixe, cantos arredondados | 1 caixa e tampa; 2 tampa se `COR_TAMPA` for outra | `COMPRIMENTO`, `LARGURA`, `ALTURA_CAMADAS`, `FOLGA`, `COR_TAMPA`, `RAIO_CANTO`, `RAIO_FUNDO` | aba da tampa por dentro da parede menos a `folga`, com o raio de dentro menos a `folga` (folga igual no canto); fillet vertical antes do shell e recusa raio até a parede; duas cores lado a lado avisam ~67 camadas com troca |
+| `caixa_tampa.py` | caixa 80 × 60 × 40 mm e tampa de encaixe, cantos arredondados, trava opcional | 1 caixa e tampa; 2 tampa se `COR_TAMPA` for outra | `COMPRIMENTO`, `LARGURA`, `ALTURA_CAMADAS`, `FOLGA`, `COR_TAMPA`, `RAIO_CANTO`, `RAIO_FUNDO`, `TRAVA`, `DEDEIRA`, `LABIO` | aba da tampa por dentro da parede menos a `folga`, com o raio de dentro menos a `folga` (folga igual no canto) e chanfro de entrada só por fora da ponta; fillet vertical antes do shell e recusa raio até a parede; `TRAVA = 'snap'` (ressalto de 0,3–0,4 mm no meio de cada lado da aba, rebaixo na parede, flancos de 45°) ou `'ima'` (pilares nos cantos e ímã embutido, camadas da pausa no JSON); lábio de 0,5 mm esconde a linha da folga; duas cores lado a lado avisam ~67 camadas com troca |
 | `engrenagem.py` | engrenagem reta, módulo 2, 20 dentes | 1 engrenagem | `MODULO`, `DENTES`, `FURO`, `ESPESSURA_CAMADAS` | evolvente amostrada ponto a ponto; recusa módulo < 1 mm e furo que come o pé do dente |
 | `suporte_celular.py` | suporte de mesa, encosto a 65° | 1 suporte | `ANGULO`, `ENCOSTO`, `APOIO`, `LARGURA_CAMADAS` | impresso de lado (sem balanço); recusa encosto que passa da base e tomba |
 | `tag_nome.py` | tag de mala 85 × 45 mm com rasgo da alça | 1 placa, 2 nome | `NOME`, `LARGURA`, `ALTURA`, `RASGO` | fillet só nos cantos de fora; nome encolhe até caber ao lado do rasgo |
@@ -63,7 +63,8 @@ na primeira vez que usar uma delas, rode, valide e confira as vistas antes de mo
   kit para com erro. Onde o relevo encosta na beira (borda e encosto do
   `porta_cartao.py`), o acabamento vai no topo do relevo, não na base. A tampa da
   `caixa_tampa.py` não leva: a face vista é a de baixo (chanfro de base) e a ponta da
-  aba é da #64. O `vaso.py` fica de fora: a boca dele é da #67.
+  aba leva o chanfro de entrada (`CHANFRO_ABA`, só no contorno de fora, com
+  `kit.chanfro_arestas()`). O `vaso.py` fica de fora: a boca dele é da #67.
 - Peça oca (caixa, organizador) não fica com canto de **dentro** vivo (junta sujeira e
   racha na quina): `kit.fillet_cantos(corpo, RAIO_CANTO)` nas arestas verticais de fora
   **antes** do shell (o shell herda, e o canto de dentro sai com `RAIO_CANTO - parede`)
