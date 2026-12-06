@@ -8,7 +8,9 @@ gasta. Texto embutido rente (#56) vira o padrão quando entrar.
 Mude só o bloco de parâmetros e rode o arquivo inteiro com fusion_mcp_execute
 (featureType "script"), com HELPERS apontando para a pasta helpers/ da skill.
 Chanfro na aresta de baixo contra empenamento. O texto encolhe até caber no
-miolo; TEXTO = '' deixa só a borda.
+miolo; TEXTO = '' deixa só a borda. TEXTO_ARCO põe um texto em arco junto da
+borda (em cima ou embaixo, ARCO_LADO), na mesma cor e altura do texto do meio,
+que encolhe para dentro do arco; '' (padrão) desliga.
 """
 import importlib
 import json
@@ -21,6 +23,9 @@ import adsk.fusion
 # --- parâmetros (mm) --------------------------------------------------------
 DIAMETRO = 90.0
 TEXTO = 'Casa'
+TEXTO_ARCO = ''        # texto em arco junto da borda; '' desliga
+ARCO_LADO = 'cima'     # 'cima' ou 'baixo'
+ARCO_FAIXA = 12.0      # largura da faixa do texto em arco, da folga da borda para dentro
 BORDA = 3.0            # largura do anel em relevo
 RECUO = 1.0            # distância do anel até a beira do disco
 MARGEM = 4.0           # folga entre anel e texto
@@ -66,7 +71,7 @@ def carregar_kit():
 
 
 def run(context):
-    if TEXTO and BORDA_CAMADAS - TEXTO_CAMADAS < FOLGA_COPO_CAMADAS:
+    if (TEXTO or TEXTO_ARCO) and BORDA_CAMADAS - TEXTO_CAMADAS < FOLGA_COPO_CAMADAS:
         raise RuntimeError(f'borda com {BORDA_CAMADAS} camadas e texto com {TEXTO_CAMADAS}: o copo '
                            f'encosta nas letras; deixe a borda {FOLGA_COPO_CAMADAS} camadas acima')
     kit = carregar_kit()
@@ -106,10 +111,25 @@ def run(context):
     anel.name = 'slot2_borda'
     kit.colorir(anel, COR_RELEVO)
 
+    r_livre = r_dentro - MARGEM
+    arco = {}
+    if TEXTO_ARCO:
+        sk4 = root.sketches.add(plano)
+        arco = kit.texto_em_arco(sk4, TEXTO_ARCO, r_livre - ARCO_FAIXA, r_livre, FONTE,
+                                 ARCO_LADO, TEXTO_PROP_MAX)
+        if arco['altura_mm'] < TEXTO_MIN_MM:
+            raise RuntimeError(f"texto em arco a {arco['altura_mm']:.1f} mm fica abaixo de "
+                               f'{TEXTO_MIN_MM} mm: encurte TEXTO_ARCO ou aumente ARCO_FAIXA')
+        letras = ext.addSimple(arco['texto'], VI.createByString('texto'), NB)
+        for i in range(letras.bodies.count):
+            b = letras.bodies.item(i)
+            b.name = f'slot2_arco_{i + 1}'
+            kit.colorir(b, COR_RELEVO)
+        r_livre -= ARCO_FAIXA   # o texto do meio fica dentro do arco
+
     alt, texto = None, {}
     if TEXTO:
         # retângulo inscrito no miolo: largura 2·r·cos30, altura r (folgado)
-        r_livre = r_dentro - MARGEM
         meia = r_livre * 0.866
         sk3 = root.sketches.add(plano)
         area = (-meia, -r_livre / 2, meia, r_livre / 2)
@@ -130,6 +150,10 @@ def run(context):
                           folga_texto_mm=texto.get('folga_mm'),
                           traco_texto_mm=texto.get('traco_mm'),
                           aviso_texto=texto.get('aviso'),
+                          texto_arco_mm=arco.get('altura_mm') and round(arco['altura_mm'], 2),
+                          angulo_arco_graus=arco.get('angulo_graus'),
+                          folga_arco_mm=arco.get('folga_mm'),
+                          aviso_arco=arco.get('aviso'),
                           total_mm=[DIAMETRO, DIAMETRO,
                                     round((BASE_CAMADAS + BORDA_CAMADAS) * CAMADA, 2)],
                           apoio_copo='anel',

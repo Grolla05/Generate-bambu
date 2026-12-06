@@ -240,3 +240,10 @@ def test_porta_copo_apoia_o_copo_na_borda_e_nao_no_texto():
 
     assert valor("BORDA_CAMADAS") - valor("TEXTO_CAMADAS") >= valor("FOLGA_COPO_CAMADAS")
     assert "apoio_copo='anel'" in codigo
+
+
+def test_porta_copo_sem_arco_por_padrao():
+    """Texto em arco (#66) é opcional: o padrão continua o porta-copo de antes."""
+    codigo = _codigo(MODELOS / "porta_copo.py")
+    assert re.search(r"^TEXTO_ARCO = ''", codigo, re.MULTILINE)
+    assert "kit.texto_em_arco(" in codigo

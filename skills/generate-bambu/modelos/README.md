@@ -77,6 +77,16 @@ na primeira vez que usar uma delas, rode, valide e confira as vistas antes de mo
   `aviso_texto` quando o traço fica abaixo de 0,8 mm (Arial a 6 mm tem ~0,54 mm;
   Arial Black, ~0,9). O aviso vai na mensagem do 1e; a medida de verdade, no 3MF, é
   a do `scripts/validar.py`.
+- Várias linhas só com `\n` explícito no texto (`'Felipe & Ana\n12.12.2026'`): sem
+  ele o texto é sempre uma linha, e o Fusion não quebra sozinho no espaço. As linhas
+  saem centradas uma sobre a outra; o conjunto é medido e encolhido nos dois eixos,
+  com a letra partindo de 60 % da altura livre dividida pelas linhas, e centrado como
+  um bloco. Linha em branco é recusada. Texto sem `\n` sai igual ao de antes.
+- Texto em arco (porta-copo, medalha, plaquinha redonda): `kit.texto_em_arco()` põe o
+  texto num arco concêntrico, numa faixa entre dois raios (`'cima'` ou `'baixo'`,
+  lendo da esquerda para a direita), com 60 % da largura da faixa de letra e no máximo
+  `ARCO_MAX` (140°) de arco. No `porta_copo.py`, `TEXTO_ARCO` liga o arco junto da
+  borda e o texto do meio encolhe para dentro dele; `''` (padrão) deixa a peça como era.
 - Na conferência, o Fusion com **Y para cima** mostra o topo da peça na vista
   `front`, não em `top`.
 

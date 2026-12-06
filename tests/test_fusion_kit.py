@@ -5,6 +5,7 @@ de que o módulo importa sem o Fusion (os testes e o `reload` dependem disso).
 """
 
 import ast
+import math
 
 import fusion_kit as kit
 import pytest
@@ -53,7 +54,7 @@ def test_so_usa_stdlib_e_adsk():
         if isinstance(no, (ast.Import, ast.ImportFrom))
         for apelido in (no.names if isinstance(no, ast.Import) else [ast.alias(no.module or "")])
     }
-    assert raizes <= {"adsk", "re"}, raizes
+    assert raizes <= {"adsk", "math", "re"}, raizes
 
 
 def test_nao_exporta_nem_salva():
@@ -414,3 +415,70 @@ def test_encaixes_no_fusion_cortam_so_o_corpo_dado():
     for nome in ("bolsao_ima", "inserto_porca", "furo_escareado", "pendurador",
                  "pino_alinhamento"):
         assert callable(getattr(kit, nome))
+
+
+def test_texto_sem_quebra_e_uma_linha():
+    assert kit.linhas_texto("Maria Clara") == ["Maria Clara"]
+
+
+def test_quebra_so_no_barra_n_e_limpa_as_pontas():
+    assert kit.linhas_texto("Felipe & Ana \n 12.12.2026") == ["Felipe & Ana", "12.12.2026"]
+
+
+@pytest.mark.parametrize("ruim", ["", "Ana\n", "\nAna", "Ana\n\nLéo", "Ana\n  "])
+def test_linha_em_branco_e_recusada(ruim):
+    with pytest.raises(ValueError):
+        kit.linhas_texto(ruim)
+
+
+def test_uma_linha_parte_da_regra_de_sempre():
+    # sem \n o tamanho não muda: mesmo texto_mm do chaveiro e da placa de antes
+    assert kit.altura_inicial(24, kit.PROP_TEXTO) == kit.PROP_TEXTO * 24
+    assert kit.altura_inicial(24, kit.PROP_TEXTO, 1) == kit.PROP_TEXTO * 24
+
+
+def test_duas_linhas_dividem_a_altura_livre():
+    assert kit.altura_inicial(32, 0.6, 2) == pytest.approx(9.6)
+
+
+def test_altura_inicial_recusa_zero_linhas():
+    with pytest.raises(ValueError):
+        kit.altura_inicial(32, 0.6, 0)
+
+
+def test_arco_curto_fica_com_o_respiro_da_faixa():
+    # faixa de 25 a 37 mm: letra a 60% de 12 mm; em cima o pé fica a 25 + (12 - 8) / 2
+    alt, ang = kit.arco_que_cabe(20, 8, 7.2, 25, 37)
+    assert alt == pytest.approx(7.2)
+    assert ang == pytest.approx(math.degrees(20 / 27))
+
+
+def test_arco_embaixo_mede_no_pe_de_fora():
+    _, ang = kit.arco_que_cabe(20, 8, 7.2, 25, 37, "baixo")
+    assert ang == pytest.approx(math.degrees(20 / 35))
+
+
+def test_arco_comprido_encolhe_ate_o_angulo_maximo():
+    alt, ang = kit.arco_que_cabe(150, 8, 7.2, 25, 37)
+    assert ang == pytest.approx(kit.ARCO_MAX)
+    assert alt == pytest.approx(7.2 * math.radians(kit.ARCO_MAX) * 27 / 150)
+
+
+def test_arco_com_acento_alto_encolhe_pela_faixa():
+    alt, _ = kit.arco_que_cabe(20, 15, 7.2, 25, 37)
+    assert alt == pytest.approx(7.2 * 12 / 15)
+
+
+@pytest.mark.parametrize(("r_dentro", "r_fora"), [(30, 30), (37, 25), (0, 10)])
+def test_arco_recusa_faixa_sem_largura(r_dentro, r_fora):
+    with pytest.raises(ValueError):
+        kit.arco_que_cabe(20, 8, 7.2, r_dentro, r_fora)
+
+
+def test_arco_recusa_lado_desconhecido():
+    with pytest.raises(ValueError):
+        kit.arco_que_cabe(20, 8, 7.2, 25, 37, "esquerda")
+
+
+def test_arco_maximo_nao_deita_a_letra():
+    assert 90 <= kit.ARCO_MAX <= 180

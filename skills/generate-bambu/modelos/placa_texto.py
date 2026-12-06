@@ -4,7 +4,9 @@ slot1 = placa, slot2 = moldura, texto em slot2 se tiver a cor da moldura,
 senão em slot3 (um slot = uma cor). Mude só o bloco de parâmetros e rode o
 arquivo inteiro com fusion_mcp_execute (featureType "script"), com HELPERS
 apontando para a pasta helpers/ da skill. O texto encolhe até caber dentro da
-moldura — a caixa do setAsMultiLine não limita a largura.
+moldura — a caixa do setAsMultiLine não limita a largura. Duas linhas só com
+'\\n' explícito no TEXTO ('Felipe & Ana\\n12.12.2026'): o conjunto é medido e
+centrado como um bloco.
 """
 import importlib
 import json
@@ -15,7 +17,7 @@ import adsk.core
 import adsk.fusion
 
 # --- parâmetros (mm) --------------------------------------------------------
-TEXTO = 'Bem-vindo'
+TEXTO = 'Bem-vindo'    # '\n' quebra a linha: 'Felipe & Ana\n12.12.2026'
 LARGURA = 150.0
 ALTURA = 50.0
 RAIO_CANTO = 5.0
@@ -114,7 +116,7 @@ def run(context):
     alt = texto['altura_mm']
     if alt < TEXTO_MIN_MM:
         raise RuntimeError(f'texto a {alt:.1f} mm fica abaixo de {TEXTO_MIN_MM} mm: '
-                           'encurte o texto ou aumente LARGURA')
+                           'encurte o texto ou aumente LARGURA (ALTURA, se tiver mais linhas)')
     letras = ext.addSimple(texto['texto'], VI.createByString('relevo'), NB)
     for i in range(letras.bodies.count):
         b = letras.bodies.item(i)

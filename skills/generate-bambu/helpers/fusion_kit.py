@@ -12,6 +12,7 @@ inteiro no começo do script.
 As funções puras (sem `adsk`) também rodam fora do Fusion, para os testes.
 """
 
+import math
 import re
 
 try:
@@ -37,6 +38,7 @@ TRACO_FONTE = {
     'Calibri': 0.08,
 }
 PROP_TEXTO = 0.6     # altura nominal da letra <= 60% da altura livre: sempre sobra respiro
+ARCO_MAX = 140.0     # texto em arco ocupa no máximo 140° do círculo: mais que isso deita a letra
 APARENCIA_BASE = ('Fusion Appearance Library', 'Paint - Enamel Glossy (Yellow)')
 _RE_HEX = re.compile(r'^#[0-9a-fA-F]{6}$')
 
@@ -64,6 +66,58 @@ def fator_texto(larg, alt, livre_l, livre_a):
     if larg <= 0 or alt <= 0:
         raise ValueError(f'texto sem tamanho: {larg} x {alt} mm')
     return min(livre_l / larg, livre_a / alt)
+
+
+def linhas_texto(texto):
+    """Linhas do texto: quebra só no `\\n` explícito, sem espaço nas pontas.
+
+    Recusa texto vazio e linha em branco (dois `\\n` seguidos ou nas pontas): a
+    linha vazia ocupa altura e descentra o conjunto sem aparecer.
+    """
+    linhas = [linha.strip() for linha in texto.split('\n')]
+    if not all(linhas):
+        raise ValueError(f'texto {texto!r} vazio ou com linha em branco')
+    return linhas
+
+
+def altura_inicial(livre_a, prop_max, n_linhas=1):
+    """Altura nominal de partida da letra: `prop_max` da altura livre, dividida pelas linhas.
+
+    Com uma linha é a regra de sempre (60% da altura livre); com várias, o
+    conjunto parte do mesmo respiro e a medida da bounding box encolhe o resto
+    (a entrelinha da fonte conta).
+    """
+    if n_linhas < 1:
+        raise ValueError(f'{n_linhas} linhas')
+    return prop_max * livre_a / n_linhas
+
+
+def arco_que_cabe(larg, alto, alt, r_dentro, r_fora, lado='cima', prop_max=PROP_TEXTO,
+                  angulo_max=ARCO_MAX):
+    """Altura nominal e ângulo do texto em arco na faixa entre `r_dentro` e `r_fora` (mm).
+
+    `larg` x `alto` é a bounding box do texto reto medido com a letra a `alt` mm.
+    A letra parte de `prop_max` da largura da faixa e encolhe até a altura real
+    caber na faixa e o comprimento ocupar até `angulo_max` graus. O ângulo é
+    medido na linha de base, com a letra no meio da faixa: em cima o pé fica
+    para dentro (raio menor, o texto abre mais), embaixo para fora. Devolve
+    (altura_mm, angulo_graus).
+    """
+    faixa = r_fora - r_dentro
+    if faixa <= 0 or r_dentro <= 0:
+        raise ValueError(f'faixa do arco de {r_dentro} a {r_fora} mm')
+    if lado not in ('cima', 'baixo'):
+        raise ValueError(f"lado {lado!r}: use 'cima' ou 'baixo'")
+    if larg <= 0 or alto <= 0 or alt <= 0:
+        raise ValueError(f'texto sem tamanho: {larg} x {alto} mm a {alt} mm')
+    k = min(prop_max * faixa / alt,    # respiro, como no texto reto
+            faixa / alto)              # altura real (acento) cabe na faixa
+    # linha de base com a letra deste tamanho no meio da faixa; letra menor só
+    # afasta a base do centro em cima, então o limite continua valendo
+    sobra = (faixa - alto * k) / 2
+    raio = r_dentro + sobra if lado == 'cima' else r_fora - sobra
+    k = min(k, math.radians(angulo_max) * raio / larg)
+    return alt * k, math.degrees(larg * k / raio)
 
 
 def folgas_texto(bbox, area):
@@ -349,8 +403,11 @@ def texto_que_cabe(sk, texto, area, fonte, prop_max=PROP_TEXTO):
     Começa com a letra em `prop_max` da altura livre e encolhe até a bounding box
     caber nos DOIS eixos (acento e descendente contam). Depois desloca o texto
     pela diferença entre o centro da bounding box e o centro da área, para ficar
-    centrado no olho, e não pela linha de base da fonte. Sempre uma linha só: a
-    caixa do `setAsMultiLine` é larga para o Fusion não quebrar no espaço, e não
+    centrado no olho, e não pela linha de base da fonte. Quebra de linha só com
+    `\\n` explícito ('Felipe & Ana\\n12.12.2026'): as linhas saem centradas uma
+    sobre a outra, e o conjunto é medido e encolhido nos dois eixos, com a letra
+    partindo de `prop_max` da altura livre dividida pelas linhas. A caixa do
+    `setAsMultiLine` é larga para o Fusion não quebrar sozinho no espaço, e não
     limita nada; tudo é medido na bounding box.
 
     Devolve dict(texto, altura_mm, bbox_mm, folga_mm, traco_mm, aviso): `altura_mm`
@@ -362,12 +419,14 @@ def texto_que_cabe(sk, texto, area, fonte, prop_max=PROP_TEXTO):
     x0, y0, x1, y1 = area
     livre_l, livre_a = x1 - x0, y1 - y0
     cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    linhas = linhas_texto(texto) if '\n' in texto else [texto]
+    texto = '\n'.join(linhas)
 
     def criar(alt, dx=0.0, dy=0.0):
         # caixa larga de propósito: estreita, o Fusion quebra a linha no espaço
         # ("Maria Clara" vira duas linhas) e o tamanho passa a depender da quebra
-        meia_l = max(livre_l, 2 * alt * len(texto)) / 2
-        meia_a = max(livre_a, 1.5 * alt) / 2
+        meia_l = max(livre_l, 2 * alt * max(len(linha) for linha in linhas)) / 2
+        meia_a = max(livre_a, 1.5 * alt * len(linhas)) / 2
         ti = sk.sketchTexts.createInput2(texto, cm(alt))
         ti.setAsMultiLine(P(cm(cx + dx - meia_l), cm(cy + dy - meia_a), 0),
                           P(cm(cx + dx + meia_l), cm(cy + dy + meia_a), 0),
@@ -378,7 +437,7 @@ def texto_que_cabe(sk, texto, area, fonte, prop_max=PROP_TEXTO):
         bb = st.boundingBox
         return st, (bb.minPoint.x * 10, bb.minPoint.y * 10, bb.maxPoint.x * 10, bb.maxPoint.y * 10)
 
-    alt = prop_max * livre_a
+    alt = altura_inicial(livre_a, prop_max, len(linhas))
     for _ in range(10):
         st, bb = criar(alt)
         fator = fator_texto(bb[2] - bb[0], bb[3] - bb[1], livre_l, livre_a)
@@ -903,3 +962,78 @@ def pino_alinhamento(body, x_mm, y_mm, diametro_mm=6.0, altura_mm=None, furo=Fal
 
     m['feature'] = _extrudar(body, *zs, desenhar, somar=not furo)
     return m
+
+
+def texto_em_arco(sk, texto, r_dentro, r_fora, fonte, lado='cima', prop_max=PROP_TEXTO,
+                  angulo_max=ARCO_MAX, centro=(0.0, 0.0)):
+    """Texto seguindo um arco concêntrico, na faixa entre `r_dentro` e `r_fora` (mm).
+
+    Para porta-copo, medalha e plaquinha redonda: `lado = 'cima'` lê da esquerda
+    para a direita no alto do círculo, com o pé da letra para dentro; `'baixo'`
+    lê da esquerda para a direita no pé do círculo, com o pé da letra para fora.
+    Mede o texto reto, dimensiona com `arco_que_cabe()` (respiro de `prop_max`
+    na faixa, até `angulo_max` graus), cria o caminho como linha de construção e
+    acerta o raio para a letra ficar no meio da faixa. Uma linha só.
+
+    Devolve dict(texto, altura_mm, angulo_graus, raio_mm, folga_mm, traco_mm,
+    aviso): `raio_mm` é o raio do caminho (linha de base), `angulo_graus` o arco
+    que o texto ocupa nele e `folga_mm`, a sobra medida entre a letra e a borda de
+    fora da faixa.
+    """
+    if lado not in ('cima', 'baixo'):
+        raise ValueError(f"lado {lado!r}: use 'cima' ou 'baixo'")
+    if '\n' in texto:
+        raise ValueError('texto em arco tem uma linha só')
+    P = adsk.core.Point3D.create
+    H = adsk.core.HorizontalAlignments.CenterHorizontalAlignment
+    cx, cy = centro
+    cima = lado == 'cima'
+
+    # 1. texto reto, só para medir largura e altura real
+    alt0 = prop_max * (r_fora - r_dentro)
+    meia = 2 * alt0 * len(texto)
+    ti = sk.sketchTexts.createInput2(texto, cm(alt0))
+    ti.setAsMultiLine(P(cm(cx - meia), cm(cy - alt0), 0), P(cm(cx + meia), cm(cy + alt0), 0),
+                      H, adsk.core.VerticalAlignments.MiddleVerticalAlignment, 0)
+    ti.fontName = fonte
+    st = sk.sketchTexts.add(ti)
+    bb = st.boundingBox
+    larg, alto = (bb.maxPoint.x - bb.minPoint.x) * 10, (bb.maxPoint.y - bb.minPoint.y) * 10
+    st.deleteMe()
+    alt, _ = arco_que_cabe(larg, alto, alt0, r_dentro, r_fora, lado, prop_max, angulo_max)
+    larg, alto = larg * alt / alt0, alto * alt / alt0
+    # a letra (altura real) no meio da faixa: borda de fora da letra neste raio
+    alvo = r_fora - (r_fora - r_dentro - alto) / 2
+
+    def criar(raio):
+        meio = 90.0 if cima else 270.0
+        a0 = math.radians(meio - angulo_max / 2)
+        arco = sk.sketchCurves.sketchArcs.addByCenterStartSweep(
+            P(cm(cx), cm(cy), 0),
+            P(cm(cx + raio * math.cos(a0)), cm(cy + raio * math.sin(a0)), 0),
+            math.radians(angulo_max))
+        arco.isConstruction = True
+        ti = sk.sketchTexts.createInput2(texto, cm(alt))
+        ti.setAsAlongPath(arco, True, H, 0)   # o Fusion vira a letra para ler nos dois lados
+        ti.fontName = fonte
+        st = sk.sketchTexts.add(ti)
+        bb = st.boundingBox
+        # ponto mais longe do centro, no meio do arco: topo da letra (cima), pé (baixo)
+        fora = (bb.maxPoint.y * 10 - cy) if cima else (cy - bb.minPoint.y * 10)
+        return st, arco, fora
+
+    raio = alvo - (alto if cima else 0.0)
+    st, arco, fora = criar(raio)
+    if abs(alvo - fora) > 0.05:
+        st.deleteMe()
+        arco.deleteMe()
+        raio += alvo - fora
+        st, arco, fora = criar(raio)
+    folga = r_fora - fora
+    if folga < -1e-2:
+        raise RuntimeError(f'texto em arco passou {-folga:.2f} mm da faixa')
+    # ângulo na linha de base de verdade (o de arco_que_cabe é estimado)
+    return dict(texto=st, altura_mm=alt, angulo_graus=round(math.degrees(larg / raio), 1),
+                raio_mm=round(raio, 2),
+                folga_mm=round(max(folga, 0.0), 2),
+                traco_mm=round(traco_estimado(fonte, alt), 2), aviso=aviso_traco(fonte, alt))
