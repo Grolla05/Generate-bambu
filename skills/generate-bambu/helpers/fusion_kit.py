@@ -105,6 +105,73 @@ def nome_da_cor(hexcor):
     return 'cor_' + hexcor.lower()
 
 
+# conferência visual (1d): de onde a câmera olha, nas coordenadas do MODELO (z = altura
+# da peça), e qual eixo aponta para cima na imagem; não depende de o Fusion estar em
+# Y ou Z para cima, ao contrário das vistas com nome do screenshot
+VISTAS = {
+    'cima': ((0, 0, 1), (0, 1, 0)),
+    'baixo': ((0, 0, -1), (0, 1, 0)),
+    'frente': ((0, -1, 0), (0, 0, 1)),
+    'lado': ((1, 0, 0), (0, 0, 1)),
+    'iso': ((1, -1, 1), (0, 0, 1)),
+}
+
+
+def juntar_caixas(caixas):
+    """Caixa que contém todas: cada uma é (x0, y0, z0, x1, y1, z1)."""
+    caixas = list(caixas)
+    if not caixas:
+        raise ValueError('nenhuma caixa para juntar')
+    return tuple(min(c[i] for c in caixas) for i in range(3)) + \
+        tuple(max(c[i] for c in caixas) for i in range(3, 6))
+
+
+def _unit(v):
+    norma = sum(x * x for x in v) ** 0.5
+    if not norma:
+        raise ValueError('vista sem direção')
+    return [x / norma for x in v]
+
+
+def _escalar(a, b):
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+
+def _cruz(a, b):
+    return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+
+
+def camera_na_caixa(caixa, vista='cima', margem=1.2, aspecto=1.6):
+    """Câmera ortográfica enquadrada em `caixa` = (x0, y0, z0, x1, y1, z1), qualquer unidade.
+
+    Devolve dict(alvo, olho, cima, largura, altura): o alvo é o centro da caixa; o olho
+    fica na direção de `vista` (nome de VISTAS ou vetor (x, y, z)); largura e altura
+    são o recorte visível (`Camera.setExtents`), com a caixa projetada na tela mais
+    `margem` de respiro (1,2 = 20%), na proporção `aspecto` do screenshot (800/500).
+    """
+    if margem < 1:
+        raise ValueError(f'margem {margem} < 1 corta o detalhe na imagem')
+    direcao, cima = VISTAS[vista] if isinstance(vista, str) else (vista, (0, 0, 1))
+    d = _unit(direcao)
+    if abs(_escalar(d, cima)) > 0.99:   # olhando ao longo do "cima"
+        cima = (0, 1, 0) if abs(d[1]) < 0.99 else (1, 0, 0)
+    direita = _unit(_cruz([-v for v in d], cima))
+    cima = _unit(_cruz(direita, [-v for v in d]))
+    cantos = [(x, y, z) for x in (caixa[0], caixa[3]) for y in (caixa[1], caixa[4])
+              for z in (caixa[2], caixa[5])]
+
+    def faixa(eixo):
+        p = [_escalar(c, eixo) for c in cantos]
+        return max(p) - min(p)
+
+    alvo = tuple((caixa[i] + caixa[i + 3]) / 2 for i in range(3))
+    altura = max(faixa(cima), faixa(direita) / aspecto, 1e-3) * margem
+    raio = sum((caixa[i + 3] - caixa[i]) ** 2 for i in range(3)) ** 0.5 + altura
+    olho = tuple(alvo[i] + d[i] * raio * 2 for i in range(3))
+    return dict(alvo=alvo, olho=olho, cima=tuple(cima), largura=altura * aspecto,
+                altura=altura)
+
+
 # --- funções do Fusion ------------------------------------------------------
 
 def documento_novo():
@@ -250,3 +317,74 @@ def texto_que_cabe(sk, texto, area, fonte, prop_max=PROP_TEXTO):
                 bbox_mm=[round(bb[2] - bb[0], 2), round(bb[3] - bb[1], 2)],
                 folga_mm=round(max(folga, 0.0), 2),
                 traco_mm=round(traco_estimado(fonte, alt), 2), aviso=aviso_traco(fonte, alt))
+
+
+def caixa_dos_corpos(root, prefixo=''):
+    """Bounding box, em cm, dos corpos cujo nome começa com `prefixo` ('slot2_texto')."""
+    caixas = []
+    for b in root.bRepBodies:
+        if b.name.startswith(prefixo):
+            bb = b.boundingBox
+            caixas.append((bb.minPoint.x, bb.minPoint.y, bb.minPoint.z,
+                           bb.maxPoint.x, bb.maxPoint.y, bb.maxPoint.z))
+    if not caixas:
+        raise ValueError(f'nenhum corpo começa com {prefixo!r}')
+    return juntar_caixas(caixas)
+
+
+def enquadrar(caixa, vista='cima', margem=1.2, aspecto=1.6):
+    """Aplica `camera_na_caixa()` (caixa em cm) na viewport ativa."""
+    c = camera_na_caixa(caixa, vista, margem, aspecto)
+    P, V = adsk.core.Point3D.create, adsk.core.Vector3D.create
+    vp = adsk.core.Application.get().activeViewport
+    cam = vp.camera
+    cam.cameraType = adsk.core.CameraTypes.OrthographicCameraType
+    cam.isSmoothTransition = False
+    cam.isFitView = False
+    cam.target, cam.eye, cam.upVector = P(*c['alvo']), P(*c['olho']), V(*c['cima'])
+    cam.setExtents(c['largura'], c['altura'])
+    vp.camera = cam
+    vp.refresh()
+
+
+def zoom_no_detalhe(root, prefixo='', vista='cima', margem=1.2):
+    """Põe a câmera nos corpos de `prefixo` (texto, menor detalhe) para o screenshot.
+
+    Depois tire o screenshot com `direction: "current"` e 800 x 500. Vista com nome
+    (`front`, `back`) gira a câmera mas mantém o zoom: rode `fit()` antes dela.
+    Câmera não é geometria, o documento não muda. Devolve a caixa enquadrada em mm.
+    """
+    caixa = caixa_dos_corpos(root, prefixo)
+    enquadrar(caixa, vista, margem)
+    return [round(v * 10, 2) for v in caixa]
+
+
+def vista_em_corte(root, prefixo='', eixo='x', margem=1.15):
+    """Corta ao meio os corpos de `prefixo` com uma section analysis e enquadra o corte.
+
+    Para peça oca (caixa, vaso, organizador): mostra parede, piso e aba sem mexer na
+    geometria, porque a análise não entra na timeline. O plano é perpendicular a
+    `eixo` ('x' ou 'y') no meio da caixa dos corpos; fica a metade do lado negativo,
+    vista de frente para o corte e de cima. Tire o screenshot com `direction:
+    "current"` e apague com `vista_em_corte_fim()` (ou `deleteMe()`) logo depois,
+    para o documento terminar como estava. Devolve a SectionAnalysis.
+    """
+    planos = {'x': root.yZConstructionPlane, 'y': root.xZConstructionPlane}
+    i = 'xy'.index(eixo)
+    caixa = caixa_dos_corpos(root, prefixo)
+    meio = (caixa[i] + caixa[i + 3]) / 2
+    sa = adsk.fusion.Design.cast(root.parentDesign).analyses.sectionAnalyses
+    corte = sa.add(sa.createInput(planos[eixo], meio))
+    metade = list(caixa)
+    metade[i + 3] = meio
+    vista = (1, -0.6, 0.8) if eixo == 'x' else (0.6, 1, 0.8)
+    enquadrar(metade, vista, margem)
+    return corte
+
+
+def vista_em_corte_fim(root):
+    """Apaga toda section analysis e volta a câmera à peça inteira."""
+    sa = adsk.fusion.Design.cast(root.parentDesign).analyses.sectionAnalyses
+    for k in reversed(range(sa.count)):
+        sa.item(k).deleteMe()
+    adsk.core.Application.get().activeViewport.fit()

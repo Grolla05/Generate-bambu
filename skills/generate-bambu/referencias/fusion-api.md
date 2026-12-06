@@ -344,13 +344,53 @@ no 1e e sugira a mesma cor ou duas placas.
 ## Screenshot
 
 `fusion_mcp_read` com `queryType: "screenshot"`, `direction` em
-`iso-top-right`, `front`, `top` (e `bottom` se a face de baixo importar),
+`iso-top-right`, `front`, `top` e o fundo (abaixo),
 `width: 800, height: 500`. Antes, enquadre: `app.activeViewport.fit()` no fim
 do script de modelagem.
 
 **Pegadinha testada:** com o Fusion em **Y para cima** (o padrão de muitas
 instalações), a vista `top` mostra a peça de lado e quem mostra o topo é `front`.
 Se `top` vier com a peça fina como uma linha, use `front`.
+
+**Fundo:** com Y para cima, quem mostra a face de baixo é `back` (e `bottom` mostra
+de lado). Todo modelo tem chanfro de base, então a vista do fundo entra sempre.
+
+### Zoom no detalhe e corte
+
+As três vistas mostram a peça inteira e escondem o que mais estraga a peça: letra
+encostada na borda, perna de letra sumindo, parede e piso da caixa. Duas receitas
+do kit (`helpers/fusion_kit.py`) põem a câmera onde importa. A câmera usa as
+coordenadas do **modelo** (z = altura), então não depende de Y ou Z para cima. Depois
+de cada uma, screenshot com **`direction: "current"`**, 800×500.
+
+```python
+import adsk.core, adsk.fusion, importlib, sys
+
+HELPERS = r'<pasta da skill>/helpers'
+
+def run(context):
+    if HELPERS not in sys.path:
+        sys.path.insert(0, HELPERS)
+    import fusion_kit as kit
+    importlib.reload(kit)
+    root = adsk.fusion.Design.cast(adsk.core.Application.get().activeProduct).rootComponent
+    # zoom: caixa dos corpos com esse prefixo, vista 'cima', 'baixo', 'frente', 'lado'
+    # ou 'iso' (ou um vetor), 20% de respiro; texto lê em pé na imagem
+    print(kit.zoom_no_detalhe(root, 'slot2_texto', 'cima'))
+    # corte de peça oca, no lugar do zoom: section analysis no meio, fora da timeline
+    # kit.vista_em_corte(root, 'slot1_caixa', 'x')
+```
+
+- **Zoom:** o prefixo escolhe o detalhe: `slot2_texto` (o texto), o slot do menor
+  detalhe, ou `''` com `'baixo'` para o fundo inteiro. Devolve a caixa em mm.
+- **Corte** (caixa, vaso, organizador): `vista_em_corte(root, prefixo, eixo)` corta
+  ao meio, perpendicular a `'x'` ou `'y'`, e enquadra a metade que fica, de frente
+  para o corte. A hachura mostra parede, piso e aba. A análise não é geometria, mas
+  **apague depois do screenshot**, num script curto com
+  `kit.vista_em_corte_fim(root)`: remove toda section analysis e roda `fit()`. O
+  documento termina como estava (mesma timeline, mesmos corpos).
+- **Volta ao todo:** vista com nome (`front`, `back`) gira a câmera mas **mantém o
+  zoom**. Rode `app.activeViewport.fit()` antes de usá-la.
 
 ---
 
