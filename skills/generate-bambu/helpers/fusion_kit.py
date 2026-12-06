@@ -528,16 +528,24 @@ def arestas_de_baixo(body):
     return arestas
 
 
-def chanfro_base(body, mm=CHANFRO_BASE, espessura_mm=None):
+def chanfro_base(body, mm=CHANFRO_BASE, espessura_mm=None, face_na_mesa=False,
+                 margem_mm=None):
     """Chanfra a aresta de baixo de `body` (a primeira camada sai esmagada e larga).
 
     Chame logo depois de criar a base e dos fillets verticais, antes das camadas
     de cor. Em caixa com shell, depois do shell (só o contorno de fora fica em z = 0).
     `mm = 0` não faz nada. Devolve a feature (ou None).
+
+    Com `face_na_mesa` (F2), o chanfro vai nas arestas do TOPO: a face decorada é a
+    que `kit.face_na_mesa()` deita na mesa no fim. Aí ele ocupa a faixa até a cor, e
+    `margem_mm` (RECUO, MARGEM) tem de ser maior que ele, como no `acabamento_topo`.
     """
     if not checar_chanfro(mm, espessura_mm):
         return None
-    arestas = arestas_de_baixo(body)
+    if face_na_mesa and margem_mm is not None and mm >= margem_mm:
+        raise ValueError(f'chanfro de {mm} mm na face que vai à mesa não cabe na margem de '
+                         f'{margem_mm} mm até a cor: diminua CHANFRO_BASE ou aumente a margem')
+    arestas = arestas_do_topo(body) if face_na_mesa else arestas_de_baixo(body)
     if arestas.count == 0:
         raise RuntimeError(f'{body.name}: nenhuma aresta em z = 0, o corpo não toca a mesa')
     feats = body.parentComponent.features.chamferFeatures
@@ -559,7 +567,7 @@ def arestas_do_topo(body):
 
 
 def acabamento_topo(body, modo=ACABAMENTO_TOPO, mm=ACABAMENTO_MM, margem_mm=None,
-                    espessura_mm=None):
+                    espessura_mm=None, face_na_mesa=False):
     """Fillet ou chanfro nas arestas do topo de `body` (aresta viva corta e lasca).
 
     Chame depois do fillet vertical, do shell e de `chanfro_base`, e ANTES de
@@ -567,11 +575,16 @@ def acabamento_topo(body, modo=ACABAMENTO_TOPO, mm=ACABAMENTO_MM, margem_mm=None
     pendurado sobre a curva. `margem_mm` é a distância da beira até o relevo e
     `espessura_mm`, a medida mais fina comida (ver `checar_acabamento`). 'nenhum' ou
     `mm = 0` não fazem nada. Devolve a feature (ou None).
+
+    Com `face_na_mesa` (F2), vai nas arestas de BAIXO (z = 0), que `kit.face_na_mesa()`
+    vira para cima no fim; ali não há cor, então `margem_mm` não conta. O topo, que vai
+    à mesa, fica com o `chanfro_base(..., face_na_mesa=True)`: um em cada face, sem
+    disputar aresta.
     """
-    mm = checar_acabamento(modo, mm, margem_mm, espessura_mm)
+    mm = checar_acabamento(modo, mm, None if face_na_mesa else margem_mm, espessura_mm)
     if not mm:
         return None
-    arestas = arestas_do_topo(body)
+    arestas = arestas_de_baixo(body) if face_na_mesa else arestas_do_topo(body)
     if arestas.count == 0:
         raise RuntimeError(f'{body.name}: nenhuma aresta no topo para o acabamento')
     feats = body.parentComponent.features
@@ -748,6 +761,80 @@ def embutir(corpo_base, perfis, profundidade_camadas=EMBUTIDO_CAMADAS):
                            f' mm³ de {corpo_base.name}: passa da parte plana do topo (curva do '
                            'acabamento ou beira); aumente a margem até a borda')
     return novo
+
+
+# face na mesa (F2): a face decorada sai virada para a placa texturizada, com o fosco da
+# placa e a cor nas primeiras camadas. O modelo é feito como sempre (base de 0 a `base`,
+# cor embutida no topo) e no fim gira 180° em torno de Y e sobe `base`: a cor fica de
+# 0 a N × camada e a base por cima. Girar = espelhar em XY + espelhar em YZ: o texto sai
+# espelhado visto de cima e certo para quem tira a peça da mesa e a vira.
+TRACO_MESA_MIN = 1.0      # mm: linha mais fina na primeira camada descola da placa
+
+
+def estilo_da_face(estilo, face_na_mesa):
+    """ESTILO_COR efetivo: com FACE_NA_MESA a cor vai sempre embutida.
+
+    Em relevo, a cor viraria a primeira camada e a base, por cima, ficaria apoiada só
+    nas letras, impressa no ar. Recusa estilo desconhecido como `estilo_embutido`.
+    """
+    estilo_embutido(estilo)
+    return 'embutido' if face_na_mesa else estilo
+
+
+def aviso_face_na_mesa(face_na_mesa, fonte, *alturas_mm):
+    """Aviso quando o traço estimado (`traco_estimado`) do menor texto fica abaixo de
+    TRACO_MESA_MIN com a face na mesa, ou None. Altura None (texto desligado) não conta.
+    """
+    alturas = [a for a in alturas_mm if a]
+    if not face_na_mesa or not alturas:
+        return None
+    alt = min(alturas)
+    traco = traco_estimado(fonte, alt)
+    if traco >= TRACO_MESA_MIN:
+        return None
+    return (f'{fonte} a {alt:.1f} mm tem traço de ~{traco:.2f} mm: com a face na mesa a '
+            f'letra é a primeira camada, e linha abaixo de {TRACO_MESA_MIN:.0f} mm descola '
+            'da placa; aumente o texto ou use fonte mais grossa (Arial Black)')
+
+
+def face_na_mesa(root, corpos=None, altura='base'):
+    """Vira a peça pronta com a face decorada para a mesa: gira `corpos` (todos os da
+    raiz, por padrão) 180° em torno do eixo Y e sobe `altura`, a expressão do topo antes
+    de girar ('base' com a cor embutida). Duas features Move no histórico: mudar `base`
+    no Fusion acompanha.
+
+    Chame no fim, depois de nomear e colorir. Confere que o fundo voltou a z = 0 e que a
+    cor encosta na mesa. Devolve as features.
+    """
+    VI = adsk.core.ValueInput
+    corpos = list(corpos) if corpos is not None else list(root.bRepBodies)
+    if not corpos:
+        raise RuntimeError('face_na_mesa sem corpos para virar')
+    colecao = adsk.core.ObjectCollection.create()
+    for b in corpos:
+        colecao.add(b)
+    topo = max(b.boundingBox.maxPoint.z for b in corpos)
+    moves = root.features.moveFeatures
+    try:
+        gira = moves.createInput2(colecao)
+        gira.defineAsRotate(root.yConstructionAxis, VI.createByString('180 deg'))
+        feats = [moves.add(gira)]
+        sobe = moves.createInput2(colecao)
+        sobe.defineAsTranslateXYZ(VI.createByReal(0), VI.createByReal(0),
+                                  VI.createByString(altura), True)
+        feats.append(moves.add(sobe))
+    except AttributeError:      # Fusion antigo, sem createInput2: matriz fixa
+        m = adsk.core.Matrix3D.create()
+        m.setToRotation(math.pi, adsk.core.Vector3D.create(0, 1, 0),
+                        adsk.core.Point3D.create(0, 0, 0))
+        m.translation = adsk.core.Vector3D.create(0, 0, topo)
+        feats = [moves.add(moves.createInput(colecao, m))]
+    z0 = min(b.boundingBox.minPoint.z for b in corpos)
+    z1 = max(b.boundingBox.maxPoint.z for b in corpos)
+    if abs(z0) > 1e-6 or abs(z1 - topo) > 1e-6:
+        raise RuntimeError(f'face_na_mesa: peça foi para z {z0 * 10:.3f} a {z1 * 10:.3f} mm; '
+                           f'confira `altura` ({altura!r}) contra o topo de {topo * 10:.3f} mm')
+    return feats
 
 
 def _fonte_no_input(ti, fonte, espacamento=0.0):

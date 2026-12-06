@@ -117,6 +117,31 @@ camadas (`kit.profundidade_embutido()` recusa o resto e piso de menos de 5 camad
 camadas do embutido têm duas cores, com troca por região em cada uma; o relevo troca uma
 vez só, acima da base.
 
+**Face na mesa** (F2): a face decorada impressa na placa texturizada, com o fosco da
+placa e a cor nas primeiras camadas. Modele como sempre, com a cor embutida, e vire no
+fim:
+
+```python
+estilo = kit.estilo_da_face(ESTILO_COR, FACE_NA_MESA)        # na mesa, sempre 'embutido'
+kit.chanfro_base(b1, 0.5, 3.0, FACE_NA_MESA, MARGEM)          # chanfro no TOPO, que vai à mesa
+kit.acabamento_topo(b1, 'fillet', 0.8, MARGEM, 3.0, FACE_NA_MESA)   # fillet EMBAIXO, que vira topo
+letras = kit.embutir(b1, texto['texto'], 4)
+# ... nomear e colorir ...
+kit.face_na_mesa(root)       # gira 180° em Y e sobe 'base': cor de 0 a 4 x camada
+aviso = kit.aviso_face_na_mesa(FACE_NA_MESA, FONTE, texto['altura_mm'])   # traço < 1 mm
+```
+
+Por dentro: duas features Move (`moveFeatures.createInput2`), `defineAsRotate` de 180° no
+`yConstructionAxis` e `defineAsTranslateXYZ` com a expressão `base`, então mudar `base`
+no Fusion acompanha; Fusion sem `createInput2` cai numa matriz fixa. Girar em Y é o mesmo
+que espelhar em XY e em YZ (`mirrorFeatures` duas vezes), e dispensa
+`sketchText.isHorizontalFlip`: visto de cima o texto sai espelhado, e lê certo para quem
+tira a peça da mesa e a vira. Com Y para cima, a vista `back` mostra essa face. Relevo não
+serve: a cor viraria a primeira camada e a base, por cima, ficaria no ar. A validação 1c
+aceita o slot da cor começando em z = 0: não sugere "subir" corpo que nasce no mesmo z do
+outro, e não conta como aresta viva a borda entre a cor e o rebaixo da base (fica dentro
+da caixa de outro corpo na mesa).
+
 ---
 
 ## Texto
@@ -148,7 +173,8 @@ faz as duas medidas e centra pela bounding box real.
 devolve os corpos separados de novo. Não brigue com isso: nomeie todos com o
 mesmo `slotN_` e o `agrupar_3mf.py` junta no passo 3.
 
-Texto pequeno: altura ≥ 6 mm em relevo, ≥ 8 mm gravado; traço ≥ 0,8 mm.
+Texto pequeno: altura ≥ 6 mm em relevo, ≥ 8 mm gravado; traço ≥ 0,8 mm (≥ 1 mm com a
+face na mesa, `kit.aviso_face_na_mesa()`: na primeira camada, linha fina descola).
 Fonte com serifa fina some — prefira Arial, Arial Black, Verdana.
 Fontes testadas por uso em `kit.FONTES_ESTILO` (traço medido em `TRACO_FONTE`);
 nome de fonte inexistente dá erro `invalid input font name` (o Fusion não troca
@@ -310,10 +336,18 @@ def run(context):
             z=[round(z0*10, 3), round(z1*10, 3)],
             z_em_camadas=em_camadas, cor=cor)
         if abs(z0) < 1e-6:     # aresta na mesa entre o fundo e uma parede quase vertical
+            # face na mesa (F2): a cor embutida também toca z = 0; a aresta entre ela e o
+            # rebaixo da base fica dentro da caixa de outro corpo na mesa e não é borda
+            na_mesa = [o.boundingBox for o in corpos
+                       if o is not b and abs(o.boundingBox.minPoint.z) < 1e-6]
             vivas = 0
             for ed in b.edges:
                 ebb = ed.boundingBox
                 if abs(ebb.minPoint.z) > 1e-6 or abs(ebb.maxPoint.z) > 1e-6:
+                    continue
+                if any(all(getattr(o.minPoint, k) - 1e-6 <= getattr(ebb.minPoint, k)
+                           and getattr(ebb.maxPoint, k) <= getattr(o.maxPoint, k) + 1e-6
+                           for k in 'xy') for o in na_mesa):
                     continue
                 for f in ed.faces:
                     ok, n = f.evaluator.getNormalAtPoint(f.pointOnFace)
@@ -360,9 +394,11 @@ def run(context):
             if separados and comum > cam / 2:
                 par = f'slot{min(sa, sb)} x slot{max(sa, sb)}'
                 trocas[par] = max(trocas.get(par, 0), round(comum / cam))
-            # corpo que começa dentro da altura do outro e passa do topo: dá para subir
+            # corpo que começa DENTRO da altura do outro (acima do pé dele) e passa do
+            # topo: dá para subir. Os dois a partir do mesmo z (face na mesa) não: subir
+            # deixaria o corpo no ar onde o outro não está embaixo
             for (s1, C), (s2, D) in (((sa, A), (sb, B)), ((sb, B), (sa, A))):
-                if not separados and D.minPoint.z - 1e-6 <= C.minPoint.z < D.maxPoint.z - cam / 2 \
+                if not separados and D.minPoint.z + cam / 2 <= C.minPoint.z < D.maxPoint.z - cam / 2 \
                         and C.maxPoint.z > D.maxPoint.z + cam / 2:
                     n = round((D.maxPoint.z - C.minPoint.z) / cam)
                     subir[(s1, s2)] = max(subir.get((s1, s2), (0, 0)),

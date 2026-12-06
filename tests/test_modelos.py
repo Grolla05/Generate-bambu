@@ -243,11 +243,34 @@ def test_modelo_com_estilo_cor_chama_embutir(arquivo):
     camadas = re.search(r"^EMBUTIDO_CAMADAS = (\d+)", codigo, re.MULTILINE)
     assert camadas, "parâmetro EMBUTIDO_CAMADAS"
     fusion_kit.profundidade_embutido(int(camadas.group(1)))
-    assert "kit.estilo_embutido(ESTILO_COR)" in codigo
+    assert ("kit.estilo_embutido(ESTILO_COR)" in codigo
+            or "estilo = kit.estilo_da_face(ESTILO_COR, FACE_NA_MESA)" in codigo)
     run = _funcao(codigo, "run")
     assert "kit.embutir(" in run
     # o fillet do topo vem antes: o embutido não pode cair em cima da curva
     assert "kit.embutir(" in run.split("kit.acabamento_topo(", 1)[1]
+
+
+@pytest.mark.parametrize("arquivo", ARQUIVOS, ids=lambda a: a.name)
+def test_modelo_com_estilo_cor_imprime_face_na_mesa(arquivo):
+    """F2 (#58): FACE_NA_MESA desligado por padrão; ligado, o kit troca chanfro e
+    acabamento de face, força a cor embutida e vira a peça no fim."""
+    codigo = _codigo(arquivo)
+    if arquivo.name not in COM_ESTILO_COR:
+        pytest.skip("sem segunda cor plana")
+    assert re.search(r"^FACE_NA_MESA = False", codigo, re.MULTILINE)
+    run = _funcao(codigo, "run")
+    assert "estilo = kit.estilo_da_face(ESTILO_COR, FACE_NA_MESA)" in run
+    depois = run.split("kit.estilo_da_face(", 1)[1].split("\n", 1)[1]
+    for velho in ("estilo_embutido(ESTILO_COR)", "ESTILO_COR ==", "estilo_cor=ESTILO_COR"):
+        assert velho not in depois, "depois do estilo efetivo, só `estilo`"
+    assert re.search(r"kit\.chanfro_base\([^)]*FACE_NA_MESA, \w+\)", run)
+    assert re.search(r"kit\.acabamento_topo\([^)]*FACE_NA_MESA\)", run)
+    assert "kit.face_na_mesa(root" in run
+    # vira por último: depois do embutido, com os corpos já nomeados e coloridos
+    assert run.rindex("kit.embutir(") < run.index("kit.face_na_mesa(root")
+    assert "face_na_mesa=FACE_NA_MESA" in run
+    assert "aviso_face=kit.aviso_face_na_mesa(FACE_NA_MESA, FONTE," in run
 
 
 @pytest.mark.parametrize("arquivo", ARQUIVOS, ids=lambda a: a.name)

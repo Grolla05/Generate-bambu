@@ -44,6 +44,7 @@ ACABAMENTO_TOPO = 'fillet'  # aresta de cima: 'fillet', 'chanfro' ou 'nenhum'
 ACABAMENTO_MM = 0.8    # menor que MARGEM; vale para placa e pés
 ESTILO_COR = 'relevo'  # 'relevo' (por cima) ou 'embutido' (rente ao topo, liso)
 EMBUTIDO_CAMADAS = 4   # 4 x 0,12 = 0,48 mm de cor embutida (3 a 5)
+FACE_NA_MESA = False   # True: face decorada na mesa (placa texturizada), cor embutida
 # ----------------------------------------------------------------------------
 
 HELPERS = r'<pasta da skill>/helpers'   # o agente troca pela pasta real da skill
@@ -97,6 +98,7 @@ def run(context):
                            '(largura) ou diminua ANGULO')
 
     kit = carregar_kit()
+    estilo = kit.estilo_da_face(ESTILO_COR, FACE_NA_MESA)   # na mesa, sempre embutido
     cm = kit.cm
     app, des, root = kit.documento_novo()
     VI = adsk.core.ValueInput
@@ -115,8 +117,9 @@ def run(context):
         P(0, 0, 0), P(cm(LARGURA / 2), cm(ALTURA / 2), 0))
     placa = ext.addSimple(sk.profiles.item(0), VI.createByString('base'), NB).bodies.item(0)
     placa.name = 'slot1_placa'
-    kit.chanfro_base(placa, CHANFRO_BASE, espessura)
-    kit.acabamento_topo(placa, ACABAMENTO_TOPO, ACABAMENTO_MM, MARGEM, espessura)
+    kit.chanfro_base(placa, CHANFRO_BASE, espessura, FACE_NA_MESA, MARGEM)
+    kit.acabamento_topo(placa, ACABAMENTO_TOPO, ACABAMENTO_MM, MARGEM, espessura,
+                        FACE_NA_MESA)
     kit.colorir(placa, COR_PLACA)
 
     sk2 = root.sketches.add(kit.plano_em(root, 'base'))
@@ -126,7 +129,7 @@ def run(context):
     if alt < TEXTO_MIN_MM:
         raise RuntimeError(f'texto a {alt:.1f} mm fica abaixo de {TEXTO_MIN_MM} mm: '
                            'encurte o texto ou aumente LARGURA')
-    if kit.estilo_embutido(ESTILO_COR):
+    if kit.estilo_embutido(estilo):
         letras = kit.embutir(placa, texto['texto'], EMBUTIDO_CAMADAS)
     else:
         letras = ext.addSimple(texto['texto'], VI.createByString('relevo'), NB)
@@ -134,6 +137,8 @@ def run(context):
         b = letras.bodies.item(i)
         b.name = f'slot2_texto_{i + 1}'
         kit.colorir(b, COR_TEXTO)
+    if FACE_NA_MESA:   # só a placa vira; os pés continuam em pé, como estão
+        kit.face_na_mesa(root, [placa, *letras.bodies], 'base')
 
     # pés embaixo da placa; o rasgo é um paralelogramo no plano YZ, inclinado ANGULO
     # graus, cortado ao longo do pé (fundo reto em z = pe - rasgo)
@@ -173,5 +178,6 @@ def run(context):
                           rasgo_mm=round(rasgo, 2), angulo_graus=ANGULO,
                           total_mm=[LARGURA, round(ALTURA + VAO + PE[1], 2),
                                     round(PE_CAMADAS * CAMADA, 2)],
-                          estilo_cor=ESTILO_COR,
+                          estilo_cor=estilo, face_na_mesa=FACE_NA_MESA,
+                          aviso_face=kit.aviso_face_na_mesa(FACE_NA_MESA, FONTE, alt),
                           slots={1: COR_PLACA, 2: COR_TEXTO}), ensure_ascii=False))

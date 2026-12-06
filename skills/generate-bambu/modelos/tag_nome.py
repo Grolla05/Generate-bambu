@@ -33,6 +33,7 @@ ACABAMENTO_TOPO = 'fillet'  # aresta de cima: 'fillet', 'chanfro' ou 'nenhum'
 ACABAMENTO_MM = 0.8    # menor que MARGEM: o nome não fica sobre a curva
 ESTILO_COR = 'relevo'  # 'relevo' (por cima) ou 'embutido' (rente ao topo, liso)
 EMBUTIDO_CAMADAS = 4   # 4 x 0,12 = 0,48 mm de cor embutida (3 a 5)
+FACE_NA_MESA = False   # True: face decorada na mesa (placa texturizada), cor embutida
 # ----------------------------------------------------------------------------
 
 HELPERS = r'<pasta da skill>/helpers'   # o agente troca pela pasta real da skill
@@ -71,6 +72,7 @@ def run(context):
         raise RuntimeError('a fenda precisa ser mais comprida que larga')
 
     kit = carregar_kit()
+    estilo = kit.estilo_da_face(ESTILO_COR, FACE_NA_MESA)   # na mesa, sempre embutido
     cm = kit.cm
     app, des, root = kit.documento_novo()
     VI = adsk.core.ValueInput
@@ -106,8 +108,9 @@ def run(context):
     fi = root.features.filletFeatures.createInput()
     fi.edgeSetInputs.addConstantRadiusEdgeSet(cantos, VI.createByString(f'{RAIO_CANTO} mm'), True)
     root.features.filletFeatures.add(fi)
-    kit.chanfro_base(base, CHANFRO_BASE, BASE_CAMADAS * CAMADA)
-    kit.acabamento_topo(base, ACABAMENTO_TOPO, ACABAMENTO_MM, MARGEM, BASE_CAMADAS * CAMADA)
+    kit.chanfro_base(base, CHANFRO_BASE, BASE_CAMADAS * CAMADA, FACE_NA_MESA, MARGEM)
+    kit.acabamento_topo(base, ACABAMENTO_TOPO, ACABAMENTO_MM, MARGEM, BASE_CAMADAS * CAMADA,
+                        FACE_NA_MESA)
     kit.colorir(base, COR_BASE)
 
     sk2 = root.sketches.add(kit.plano_em(root, 'base'))
@@ -119,7 +122,7 @@ def run(context):
     if alt < TEXTO_MIN_MM:
         raise RuntimeError(f'nome a {alt:.1f} mm fica abaixo de {TEXTO_MIN_MM} mm: '
                            'encurte o nome ou aumente LARGURA')
-    if kit.estilo_embutido(ESTILO_COR):
+    if kit.estilo_embutido(estilo):
         letras = kit.embutir(base, texto['texto'], EMBUTIDO_CAMADAS)
     else:
         letras = ext.addSimple(texto['texto'], VI.createByString('relevo'), NB)
@@ -128,6 +131,8 @@ def run(context):
         b.name = f'slot2_texto_{i + 1}'
         kit.colorir(b, COR_TEXTO)
 
+    if FACE_NA_MESA:
+        kit.face_na_mesa(root)   # gira 180° em Y: a cor vai a z = 0
     app.activeViewport.fit()
     print(json.dumps(dict(peca='tag_nome', texto_mm=round(alt, 2),
                           bbox_texto_mm=texto['bbox_mm'], folga_texto_mm=texto['folga_mm'],
@@ -135,7 +140,8 @@ def run(context):
                           contraste_texto=round(kit.contraste(COR_TEXTO, COR_BASE), 1),
                           aviso_contraste=kit.aviso_contraste(COR_TEXTO, COR_BASE),
                           total_mm=[LARGURA, ALTURA,
-                                    round((BASE_CAMADAS + (ESTILO_COR == 'relevo')
+                                    round((BASE_CAMADAS + (estilo == 'relevo')
                                            * RELEVO_CAMADAS) * CAMADA, 2)],
-                          estilo_cor=ESTILO_COR,
+                          estilo_cor=estilo, face_na_mesa=FACE_NA_MESA,
+                          aviso_face=kit.aviso_face_na_mesa(FACE_NA_MESA, FONTE, alt),
                           slots={1: COR_BASE, 2: COR_TEXTO}), ensure_ascii=False))
