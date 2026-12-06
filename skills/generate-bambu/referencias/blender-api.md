@@ -34,8 +34,7 @@ os parâmetros no topo**. Ajuste é mudar o número e rodar de novo, do começo:
 import sys
 sys.path.insert(0, r"<pasta da skill>/helpers")
 
-import bmesh, bpy
-from mathutils import Matrix
+import bpy
 import blender_3mf as b
 
 CAMADA = 0.12
@@ -43,26 +42,13 @@ RAIO = 15.0
 COR_CORPO = "#e8b647"
 COR_OLHO = "#222222"
 
-
-def esfera(nome, raio, centro, cor, escala=(1, 1, 1), sub=3):
-    malha = bpy.data.meshes.new(nome)
-    bm = bmesh.new()
-    matriz = Matrix.Translation(centro) @ Matrix.Diagonal((*escala, 1))
-    bmesh.ops.create_icosphere(bm, subdivisions=sub, radius=raio, matrix=matriz)
-    bm.to_mesh(malha)
-    bm.free()
-    objeto = bpy.data.objects.new(nome, malha)
-    bpy.context.collection.objects.link(objeto)
-    b.colorir(objeto, cor)
-    return objeto
-
-
 b.preparar_cena()
-corpo = esfera("slot1_corpo", RAIO, (0, 0, RAIO), COR_CORPO, (1, 0.8, 1))
+corpo = b.esfera("slot1_corpo", RAIO, (0, 0, RAIO), COR_CORPO, (1, 0.8, 1))
 ```
 
-`preparar_cena()` deixa a cena em milímetros: 1 unidade vale 1 mm. `subdivisions`
-baixo dá o visual low-poly.
+`preparar_cena()` deixa a cena em milímetros: 1 unidade vale 1 mm. `b.esfera()` é
+uma icosfera; `sub` baixo dá o visual low-poly. As outras formas estão em
+[Primitivas](#primitivas).
 
 ---
 
@@ -87,15 +73,93 @@ Olho na cabeça sobrepõe volume, e a validação recusa. Recorte com booleana n
 que recebe o encaixe:
 
 ```python
-cabeca = esfera("slot1_cabeca", 9, (12, 0, 25), COR_CORPO)
-olho = esfera("slot2_olho", 2, (19, 4, 27), COR_OLHO, sub=2)
+cabeca = b.esfera("slot1_cabeca", 9, (12, 0, 25), COR_CORPO)
+olho = b.esfera("slot2_olho", 2, (19, 4, 27), COR_OLHO, sub=2)
 recorte = cabeca.modifiers.new("olho", "BOOLEAN")
 recorte.operation = "DIFFERENCE"
 recorte.object = olho
 ```
 
-Peça que precisa de base plana para aderir à mesa: recorte a parte de baixo com um
-cubo, ou apoie sobre um disco no mesmo slot. Esfera toca a mesa num ponto e descola.
+---
+
+## Base plana
+
+Esfera, cápsula e toro tocam a mesa num ponto ou numa faixa fina, e descolam.
+`validar()` mede a área de contato (faces viradas para baixo a menos de meia camada do
+ponto mais baixo, a mesma conta do `scripts/validar.py`) e avisa quando a base fica
+menor que 15 × 15 mm ou quando a peça é alta demais para a base. Corrija recortando
+a parte de baixo:
+
+```python
+corpo = b.esfera("slot1_corpo", 15, (0, 0, 15), COR_CORPO)
+corte = b.aplainar_base(corpo)        # sem número: o menor corte que dá 15 × 15 mm
+# b.aplainar_base(corpo, corte_mm=3)  # ou quanto tirar, a partir do ponto mais baixo
+```
+
+É uma booleana com um cubo escondido (`corte_slot1_corpo`), que `validar()` e
+`exportar()` ignoram. Numa esfera de 15 mm de raio o corte fica em ~2,3 mm. **Aplaine
+por último**, depois de `estilo()` e `espelhar()`: Subdivision ou Remesh depois da
+booleana arredondam a base de novo. Peça fina demais para chegar a 15 mm recusa com
+`ValueError`: apoie num disco do mesmo slot. O resto da peça não desce: o slicer põe
+o ponto mais baixo na mesa.
+
+---
+
+## Primitivas
+
+Todas devolvem o objeto já no contrato (nome e `cor_#rrggbb`), centrado em `centro`,
+com a origem no zero do mundo, e fecham sem buraco:
+
+```python
+b.esfera("slot1_cabeca", 9, (0, 0, 9), COR)                    # icosfera
+b.capsula("slot1_braco", 4, 30, (0, 0, 15), COR)               # raio, altura de ponta a ponta
+b.caixa_arredondada("slot1_base", (40, 30, 6), (0, 0, 3), COR, raio=2)
+b.cone_arredondado("slot1_vaso", 20, 14, 30, (0, 0, 15), COR, raio_borda=2)
+b.toro("slot2_boia", 20, 5, (0, 0, 5), COR)                    # raio maior, raio do tubo
+```
+
+- `caixa_arredondada` é um cubo com o modificador *Bevel*; o raio encolhe sozinho até
+  metade do menor lado. A base continua plana, menor em `2 × raio`.
+- `cone_arredondado` tem base plana e as bordas arredondadas; `raio_topo=0` faz cone
+  de ponta (a ponta não arredonda).
+- Cápsula, cone e toro são perfis girados em volta de Z (`b.revolucao()`); `segmentos`
+  e `aneis` controlam a resolução. Poucos segmentos também dão visual low-poly.
+- Cápsula em pé e toro deitado mal encostam na mesa: `aplainar_base`.
+
+---
+
+## Espelhar
+
+Modele só um lado e espelhe pelo plano do zero do mundo:
+
+```python
+orelha = b.esfera("slot1_orelha", 5, (12, 0, 28), COR)
+b.espelhar(orelha)            # eixo="X" (padrão), "Y" ou "Z"
+```
+
+É o modificador *Mirror* com *bisect*: corta o que passa do plano, fica com o lado
+onde está a maior parte da malha e solda a emenda. A metade pode atravessar o plano
+(vira uma peça só, fechada) ou ficar longe dele (vira duas, no mesmo objeto). Evite
+face deitada exatamente sobre o plano.
+
+---
+
+## Estilos prontos
+
+```python
+b.estilo(corpo, "low-poly")   # ou "liso", "facetado"
+```
+
+| Estilo | Modificadores | Quando |
+|---|---|---|
+| `low-poly` | *Decimate* planar (15°) | bicho geométrico, facetas grandes |
+| `liso` (chibi) | *Subdivision* 2 + *Remesh* voxel | boneco arredondado; funde as cascas sobrepostas do objeto numa malha só |
+| `facetado` | *Decimate* por colapso (15% das faces) | pedra, cristal, triângulos irregulares |
+
+Os modificadores entram no fim da pilha e `validar()` mede a malha com eles aplicados.
+No `liso` o voxel cresce com a peça (0,25 mm até 50 mm, depois maior / 200): detalhe
+menor que o voxel some. Low-poly e facetado precisam de malha com faces para tirar:
+use `sub=4` na esfera. Depois do estilo, `aplainar_base`.
 
 ---
 
@@ -140,7 +204,9 @@ b.imprimir_json(resultado)
 
 Precisa dar `ok: true`. `validar()` confere contrato, material, malha fechada, volume,
 limite da máquina, cor única por slot e sobreposição entre cores, sempre na malha com
-modificadores aplicados. Limite e slots vêm da máquina configurada
+modificadores aplicados. Base pequena (ou peça que toca a mesa num ponto) e peça que
+pode tombar entram em `avisos`, com a medida em `base` (`area_mm2`, `lados_mm`): não
+reprovam, mas leve ao resumo ou aplaine (veja [Base plana](#base-plana)). Limite e slots vêm da máquina configurada
 (`config.py maquina <nome>`), e `b.exportar()` usa os mesmos. Passar
 `b.validar(max_slots=4, limite_mm=175)` continua valendo e vence o config. Se o config
 estiver ilegível, ela usa os limites da A1 e diz o motivo em `avisos` (não reprova). A
