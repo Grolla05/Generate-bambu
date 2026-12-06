@@ -8,11 +8,15 @@ Testado no Blender 5.2.3 LTS, com `--background` e sem interface.
 """
 
 import json
+import math
 import sys
 from pathlib import Path
 
-import bmesh
-import bpy
+try:
+    import bmesh
+    import bpy
+except ImportError:  # fora do Blender só as contas puras funcionam (testes)
+    bmesh = bpy = None
 
 _HELPERS = Path(__file__).resolve().parent
 sys.path.insert(0, str(_HELPERS.parent / "scripts"))
@@ -197,3 +201,163 @@ def exportar(caminho, max_slots=None, limite_mm=None):
 
 def imprimir_json(dados):
     print("RESULTADO " + json.dumps(dados, ensure_ascii=False))
+
+
+# --- Litofania: placa fina que mostra a imagem contra a luz -----------------------
+# Escuro fica grosso (segura a luz), claro fica fino. Abaixo de 0,6 mm a placa fura ou
+# não sai; acima de ~3 mm a luz não atravessa. Passo de 0,2 mm já passa do que o bico
+# de 0,4 mm desenha: malha mais fina só pesa.
+
+LITO_MINIMO_MM = 0.8
+LITO_MAXIMO_MM = 3.0
+LITO_MINIMO_ACEITO_MM = 0.6
+LITO_MOLDURA_MM = 3.0
+LITO_MOLDURA_MINIMA_MM = 1.0
+LITO_MM_POR_PIXEL = 0.2
+LITO_MAX_VERTICES = 800_000
+
+
+def medidas_litofania(pixels, largura_mm, minimo=LITO_MINIMO_MM, maximo=LITO_MAXIMO_MM,
+                      moldura_mm=LITO_MOLDURA_MM, mm_por_pixel=LITO_MM_POR_PIXEL,
+                      cilindro=False, max_vertices=LITO_MAX_VERTICES):
+    """Conta pura: tamanho da imagem, da peça e da malha. Recusa medida que não imprime.
+
+    `pixels` é (largura, altura) da imagem; `largura_mm` é a largura da imagem, sem a
+    moldura. No cilindro, a largura com a moldura vira a volta inteira.
+    """
+    px_l, px_a = (int(p) for p in pixels)
+    if px_l < 2 or px_a < 2:
+        raise ValueError(f"imagem de {px_l}x{px_a} px: pequena demais")
+    if largura_mm <= 0:
+        raise ValueError("largura_mm precisa ser positiva")
+    if minimo < LITO_MINIMO_ACEITO_MM:
+        raise ValueError(f"mínimo de {minimo} mm fura: use pelo menos {LITO_MINIMO_ACEITO_MM} mm")
+    if maximo <= minimo:
+        raise ValueError("máximo precisa ser maior que o mínimo")
+    if moldura_mm < LITO_MOLDURA_MINIMA_MM:
+        raise ValueError(f"moldura de pelo menos {LITO_MOLDURA_MINIMA_MM} mm segura a borda")
+    if mm_por_pixel <= 0:
+        raise ValueError("mm_por_pixel precisa ser positivo")
+
+    imagem = (largura_mm, largura_mm * px_a / px_l)
+    total = (imagem[0] + 2 * moldura_mm, imagem[1] + 2 * moldura_mm)
+    # Mais fino que o pixel não traz detalhe; mais fino que mm_por_pixel só pesa.
+    passo = max(mm_por_pixel, largura_mm / px_l)
+    while True:
+        nx, ny = (max(1, math.ceil(t / passo - 1e-9)) for t in total)
+        colunas = nx if cilindro else nx + 1
+        vertices = 2 * colunas * (ny + 1)
+        if vertices <= max_vertices:
+            break
+        passo *= 1.05
+    medidas = {
+        "pixels": [px_l, px_a], "imagem_mm": [round(v, 3) for v in imagem],
+        "desenvolvido_mm": [round(v, 3) for v in total],
+        "minimo": minimo, "maximo": maximo, "moldura_mm": moldura_mm,
+        "passo_mm": round(passo, 4), "celulas": [nx, ny], "vertices": vertices,
+        "cilindro": bool(cilindro),
+    }
+    if cilindro:
+        raio = total[0] / (2 * math.pi)
+        medidas.update(raio_externo=round(raio, 3), raio_interno=round(raio - maximo, 3),
+                       total_mm=[round(2 * raio, 2)] * 2 + [round(total[1], 2)])
+        if raio - maximo <= 0:
+            raise ValueError("cilindro estreito demais para a espessura: aumente a largura")
+    else:
+        medidas["total_mm"] = [round(total[0], 2), round(total[1], 2), maximo]
+    return medidas
+
+
+def grade_litofania(medidas):
+    """Conta pura: sólido fechado na espessura máxima, antes do Displace.
+
+    Devolve `verts`, `faces`, `uvs` (um por vértice) e `n_topo`: os primeiros `n_topo`
+    vértices são a face da imagem, os únicos que o Displace afunda. O UV põe a imagem
+    em 0..1 e a moldura fora disso; com a textura em CLIP a moldura lê preto e fica na
+    espessura máxima. No cilindro as colunas fecham a volta, sem costura nem parede.
+    """
+    nx, ny = medidas["celulas"]
+    largura, altura = medidas["desenvolvido_mm"]
+    img_l, img_a = medidas["imagem_mm"]
+    m, maximo = medidas["moldura_mm"], medidas["maximo"]
+    cilindro = medidas["cilindro"]
+    colunas = nx if cilindro else nx + 1
+    n_topo = colunas * (ny + 1)
+
+    def idx(i, j, topo=True):
+        return (0 if topo else n_topo) + j * colunas + (i % colunas)
+
+    plano = [(i * largura / nx, j * altura / ny) for j in range(ny + 1) for i in range(colunas)]
+    uvs = [((s - m) / img_l, (t - m) / img_a) for s, t in plano] * 2
+    if cilindro:
+        r_in = medidas["raio_interno"]
+        verts = []
+        for prof in (maximo, 0.0):
+            for s, t in plano:
+                ang = 2 * math.pi * s / largura
+                verts.append(((r_in + prof) * math.cos(ang), (r_in + prof) * math.sin(ang), t))
+    else:
+        verts = ([(s - largura / 2, t - altura / 2, maximo) for s, t in plano]
+                 + [(s - largura / 2, t - altura / 2, 0.0) for s, t in plano])
+
+    faces = []
+    for j in range(ny):
+        for i in range(nx):
+            faces.append((idx(i, j), idx(i + 1, j), idx(i + 1, j + 1), idx(i, j + 1)))
+            faces.append((idx(i, j, False), idx(i, j + 1, False),
+                          idx(i + 1, j + 1, False), idx(i + 1, j, False)))
+    for i in range(nx):
+        faces.append((idx(i, 0, False), idx(i + 1, 0, False), idx(i + 1, 0), idx(i, 0)))
+        faces.append((idx(i + 1, ny, False), idx(i, ny, False), idx(i, ny), idx(i + 1, ny)))
+    if not cilindro:
+        for j in range(ny):
+            faces.append((idx(0, j + 1, False), idx(0, j, False), idx(0, j), idx(0, j + 1)))
+            faces.append((idx(nx, j, False), idx(nx, j + 1, False),
+                          idx(nx, j + 1), idx(nx, j)))
+    return {"verts": verts, "faces": faces, "uvs": uvs, "n_topo": n_topo}
+
+
+def litofania(imagem, largura_mm=100.0, minimo=LITO_MINIMO_MM, maximo=LITO_MAXIMO_MM,
+              moldura_mm=LITO_MOLDURA_MM, mm_por_pixel=LITO_MM_POR_PIXEL, cilindro=False,
+              nome="slot1_litofania", cor="#ffffff"):
+    """Litofania da imagem do usuário: plano (ou cilindro) subdividido + Displace.
+
+    Altura pelo brilho invertido: preto na espessura `maximo`, branco em `minimo`. A
+    imagem se lê do lado do relevo (no cilindro, por fora). Devolve (objeto, medidas).
+    """
+    import numpy as np  # vem com o Blender
+
+    figura = bpy.data.images.load(str(imagem), check_existing=True)
+    figura.colorspace_settings.name = "Non-Color"  # brilho como está no arquivo
+    medidas = medidas_litofania(tuple(figura.size), largura_mm, minimo, maximo, moldura_mm,
+                                mm_por_pixel, cilindro)
+    grade = grade_litofania(medidas)
+
+    malha = bpy.data.meshes.new(nome)
+    malha.from_pydata(grade["verts"], [], grade["faces"])
+    camada_uv = malha.uv_layers.new(name="UVMap")
+    indices = np.empty(len(malha.loops), dtype=np.int32)
+    malha.loops.foreach_get("vertex_index", indices)
+    uvs = np.asarray(grade["uvs"], dtype=np.float32)
+    camada_uv.data.foreach_set("uv", uvs[indices].ravel())
+    malha.validate()
+
+    objeto = bpy.data.objects.new(nome, malha)
+    bpy.context.collection.objects.link(objeto)
+    objeto.vertex_groups.new(name="relevo").add(range(grade["n_topo"]), 1.0, "REPLACE")
+
+    textura = bpy.data.textures.new(nome, "IMAGE")
+    textura.image = figura
+    textura.extension = "CLIP"  # fora da imagem lê preto: moldura na espessura máxima
+    deslocar = objeto.modifiers.new("litofania", "DISPLACE")
+    deslocar.texture = textura
+    deslocar.texture_coords = "UV"
+    deslocar.uv_layer = camada_uv.name
+    deslocar.direction = "NORMAL" if cilindro else "Z"
+    deslocar.space = "LOCAL"
+    deslocar.vertex_group = "relevo"
+    deslocar.mid_level = 0.0
+    deslocar.strength = -(maximo - minimo)  # branco afunda até o mínimo
+    colorir(objeto, cor)
+    bpy.context.view_layer.update()
+    return objeto, medidas

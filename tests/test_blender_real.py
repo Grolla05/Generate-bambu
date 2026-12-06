@@ -200,3 +200,62 @@ b.imprimir_json({{"validacao": v, "exportado": b.exportar(r"{saida}")}})
     fatiado = ft.processar(saida, config, {"exe": BAMBU, "versao": None})
     assert [f["slot"] for f in fatiado["filamentos"]] == ["slot1", "slot2"]
     assert all(f["g"] > 0 for f in fatiado["filamentos"])
+
+
+LITOFANIA = """
+import math
+
+def faixas(caminho):
+    # Imagem gerada aqui mesmo: preto | cinza 50% | branco, 60x20 px.
+    img = bpy.data.images.new("faixas", 60, 20, alpha=False)
+    px = []
+    for _ in range(20):
+        for x in range(60):
+            c = 0.0 if x < 20 else (0.5 if x < 40 else 1.0)
+            px += [c, c, c, 1.0]
+    img.pixels = px
+    img.filepath_raw = caminho
+    img.file_format = "PNG"
+    img.save()
+    bpy.data.images.remove(img)
+
+def espessura_por_faixa(verts, n_topo, posicao):
+    faixas_s = {"preto": (5, 21), "cinza": (25, 41), "branco": (45, 61)}
+    saida = {}
+    for nome, (a, c) in faixas_s.items():
+        vals = [prof for s, t, prof in (posicao(v) for v in verts[:n_topo])
+                if a < s < c and 6 < t < 20]
+        saida[nome] = [round(min(vals), 3), round(max(vals), 3)]
+    return saida
+"""
+
+
+@pytest.mark.parametrize("cilindro", [False, True])
+def test_litofania_espessura_segue_o_brilho(tmp_path, cilindro):
+    imagem = tmp_path / "faixas.png"
+    r = rodar(tmp_path, LITOFANIA + f"""
+faixas(r"{imagem}")
+o, m = b.litofania(r"{imagem}", largura_mm=60, cilindro={cilindro}, mm_por_pixel=0.5)
+verts = b._malha(o)[0]
+if m["cilindro"]:
+    def posicao(v):
+        ang = math.atan2(v[1], v[0]) % (2 * math.pi)
+        return (ang / (2 * math.pi) * m["desenvolvido_mm"][0], v[2],
+                math.hypot(v[0], v[1]) - m["raio_interno"])
+else:
+    def posicao(v):
+        return (v[0] + m["desenvolvido_mm"][0] / 2, v[1] + m["desenvolvido_mm"][1] / 2, v[2])
+moldura = [posicao(v)[2] for v in verts[:len(verts) // 2] if posicao(v)[1] < 2]
+b.imprimir_json({{"validacao": b.validar(), "medidas": m, "nomes": [o.name],
+                 "faixas": espessura_por_faixa(verts, len(verts) // 2, posicao),
+                 "moldura": [round(min(moldura), 3), round(max(moldura), 3)]}})
+""")
+
+    v, m, faixas = r["validacao"], r["medidas"], r["faixas"]
+    assert v["ok"], v["erros"]
+    assert r["nomes"] == ["slot1_litofania"]
+    assert v["total_mm"] == pytest.approx(m["total_mm"], abs=0.15)
+    assert faixas["preto"] == pytest.approx([3.0, 3.0], abs=0.01)
+    assert faixas["branco"] == pytest.approx([0.8, 0.8], abs=0.01)
+    assert faixas["cinza"] == pytest.approx([1.9, 1.9], abs=0.02)
+    assert r["moldura"] == pytest.approx([3.0, 3.0], abs=0.01)

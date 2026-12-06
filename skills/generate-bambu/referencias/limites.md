@@ -31,6 +31,7 @@ de ninguém vai para o Blender (caso B).
 | Carro de marca, personagem, mascote, logo de time | design de terceiro — e estilizar não resolve | caso A abaixo |
 | Mais cores que `maquina.slots` | são 4 slots no AMS e no AMS Lite | reduzir paleta, ou pintar à mão no acabamento |
 | Peça maior que `maquina.limite_mm` | não cabe na mesa (250 mm na A1 e P1S, 175 mm na A1 mini) | partir em módulos (`fdm-a1.md`) |
+| Litofania ou relevo de foto da internet, de artista ou com personagem | a imagem é de outra pessoa | caso A; foto do próprio usuário (ou licenciada) sai no Blender (`blender-api.md`) |
 | Malha pronta (STL baixado) para remodelar | o fluxo modela do zero | importar só como referência visual; licença conferida antes |
 
 ---

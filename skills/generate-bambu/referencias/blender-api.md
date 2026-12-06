@@ -99,6 +99,38 @@ cubo, ou apoie sobre um disco no mesmo slot. Esfera toca a mesa num ponto e desc
 
 ---
 
+## Litofania a partir de imagem
+
+Placa fina que mostra a foto contra a luz: escuro fica grosso, claro fica fino. Só
+com imagem **do próprio usuário** ou licenciada; personagem ou marca na foto é o caso A
+de `limites.md`. Pergunte de onde vem a imagem antes de modelar.
+
+```python
+FOTO = r"<caminho da imagem do usuário>"
+LARGURA = 100.0      # mm, só a imagem; a moldura soma dos dois lados
+
+b.preparar_cena()
+placa, medidas = b.litofania(FOTO, largura_mm=LARGURA)
+# luminária: b.litofania(FOTO, largura_mm=LARGURA, cilindro=True)
+b.imprimir_json(medidas)
+```
+
+`litofania()` monta o sólido fechado `slot1_litofania` na espessura máxima, subdividido,
+e põe um modificador *Displace* com a imagem que afunda só a face da imagem: preto fica
+em `maximo` (3 mm), branco em `minimo` (0,8 mm; abaixo de 0,6 mm recusa). A moldura
+(`moldura_mm`, 3 mm, mínimo 1 mm) fica na espessura máxima. A cor padrão é branco: é
+nele que a litofania funciona.
+
+A malha não fica mais fina que o pixel da imagem nem que `mm_por_pixel` (0,2 mm), e
+engrossa sozinha acima de 800 mil vértices. `medidas` diz o passo, os vértices e o
+`total_mm`. A imagem se lê do lado do relevo: na placa, por cima; no cilindro, por
+fora. No cilindro a largura com a moldura vira a volta inteira, e a emenda é uma faixa
+da moldura. A placa deitada imprime sem suporte; o cilindro, em pé.
+
+Depois é igual: `validar()`, salvar e mostrar. Ajuste é mudar os números e rodar de novo.
+
+---
+
 ## Validar (passo 1c)
 
 ```python
