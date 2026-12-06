@@ -23,6 +23,19 @@ except ImportError:          # fora do Fusion: só as funções puras servem
 CAMADA = 0.12
 CHANFRO_BASE = 0.5   # aresta de baixo: tira o pé de elefante (fdm-a1.md: 0,5 a 1 mm)
 CHANFRO_MAX = 1.0
+# traço fino some no slicer; mesmos limites de agrupar_3mf (o teste cobra)
+PAREDE_AVISO_MM = 0.8
+PAREDE_ERRO_MM = 0.4
+# traço (perna da letra) / altura nominal da fonte, aproximado (Arial Black 12-18%,
+# Arial 8-10%); fonte fora da tabela usa o menor valor, para errar do lado do aviso
+TRACO_FONTE = {
+    'Arial Black': 0.15,
+    'Impact': 0.13,
+    'Verdana': 0.10,
+    'Tahoma': 0.10,
+    'Arial': 0.09,
+    'Calibri': 0.08,
+}
 PROP_TEXTO = 0.6     # altura nominal da letra <= 60% da altura livre: sempre sobra respiro
 APARENCIA_BASE = ('Fusion Appearance Library', 'Paint - Enamel Glossy (Yellow)')
 _RE_HEX = re.compile(r'^#[0-9a-fA-F]{6}$')
@@ -68,6 +81,22 @@ def checar_chanfro(mm, espessura_mm=None):
     if espessura_mm is not None and mm and mm >= espessura_mm / 2:
         raise ValueError(f'chanfro de {mm} mm come metade da espessura de {espessura_mm} mm')
     return mm
+
+
+def traco_estimado(fonte, altura_mm):
+    """Espessura aproximada da perna da letra em mm: altura × proporção da fonte."""
+    return altura_mm * TRACO_FONTE.get(fonte, min(TRACO_FONTE.values()))
+
+
+def aviso_traco(fonte, altura_mm):
+    """Texto do aviso quando o traço estimado fica abaixo de PAREDE_AVISO_MM, ou None."""
+    traco = traco_estimado(fonte, altura_mm)
+    if traco >= PAREDE_AVISO_MM:
+        return None
+    fora = '' if fonte in TRACO_FONTE else ' (fonte fora da tabela, estimativa por baixo)'
+    efeito = 'não sai' if traco < PAREDE_ERRO_MM else 'pode sumir no slicer'
+    return (f'{fonte} a {altura_mm:.1f} mm tem traço de ~{traco:.2f} mm{fora}: {efeito}; '
+            'aumente o texto ou use fonte mais grossa (Arial Black)')
 
 
 def nome_da_cor(hexcor):
@@ -174,8 +203,10 @@ def texto_que_cabe(sk, texto, area, fonte, prop_max=PROP_TEXTO):
     caixa do `setAsMultiLine` é larga para o Fusion não quebrar no espaço, e não
     limita nada; tudo é medido na bounding box.
 
-    Devolve dict(texto, altura_mm, bbox_mm, folga_mm): `altura_mm` é a altura
-    nominal da fonte; `folga_mm` é a menor sobra até a borda da área (>= 0).
+    Devolve dict(texto, altura_mm, bbox_mm, folga_mm, traco_mm, aviso): `altura_mm`
+    é a altura nominal da fonte; `folga_mm` é a menor sobra até a borda da área
+    (>= 0); `traco_mm` é a perna estimada da letra e `aviso`, o texto de
+    `aviso_traco()` (None se o traço passa de 0,8 mm).
     """
     P = adsk.core.Point3D.create
     x0, y0, x1, y1 = area
@@ -217,4 +248,5 @@ def texto_que_cabe(sk, texto, area, fonte, prop_max=PROP_TEXTO):
         raise RuntimeError(f'texto passou {-folga:.2f} mm da área livre depois de centrar')
     return dict(texto=st, altura_mm=alt,
                 bbox_mm=[round(bb[2] - bb[0], 2), round(bb[3] - bb[1], 2)],
-                folga_mm=round(max(folga, 0.0), 2))
+                folga_mm=round(max(folga, 0.0), 2),
+                traco_mm=round(traco_estimado(fonte, alt), 2), aviso=aviso_traco(fonte, alt))

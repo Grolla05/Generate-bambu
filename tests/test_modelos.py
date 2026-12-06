@@ -169,3 +169,11 @@ def test_modelo_chanfra_a_aresta_de_baixo(arquivo):
     assert re.search(r"^CHANFRO_BASE = [\d.]+", codigo, re.MULTILINE), "parâmetro CHANFRO_BASE"
     assert "kit.chanfro_base(" in codigo
     assert "chamferFeatures" not in codigo, "chanfro de base vem do kit"
+
+
+@pytest.mark.parametrize("arquivo", ARQUIVOS, ids=lambda a: a.name)
+def test_modelo_com_texto_devolve_traco_e_aviso(arquivo):
+    codigo = _codigo(arquivo)
+    if "kit.texto_que_cabe(" not in codigo:
+        pytest.skip("sem texto")
+    assert "traco_texto_mm=" in codigo and "aviso_texto=" in codigo

@@ -110,3 +110,30 @@ def test_chanfro_fora_da_faixa(mm):
 def test_chanfro_nao_come_a_peca_fina():
     with pytest.raises(ValueError):
         kit.checar_chanfro(0.6, 1.0)
+
+
+def test_arial_de_6_mm_avisa_traco_fino():
+    assert kit.traco_estimado("Arial", 6.0) == pytest.approx(0.54)
+    assert "pode sumir" in kit.aviso_traco("Arial", 6.0)
+
+
+def test_arial_black_de_6_mm_passa():
+    assert kit.traco_estimado("Arial Black", 6.0) >= kit.PAREDE_AVISO_MM
+    assert kit.aviso_traco("Arial Black", 6.0) is None
+
+
+def test_traco_abaixo_de_uma_linha_nao_sai():
+    assert "não sai" in kit.aviso_traco("Arial", 4.0)
+
+
+def test_fonte_fora_da_tabela_estima_por_baixo():
+    assert kit.traco_estimado("Comic Sans MS", 10.0) == pytest.approx(
+        10.0 * min(kit.TRACO_FONTE.values()))
+    assert "fora da tabela" in kit.aviso_traco("Comic Sans MS", 6.0)
+
+
+def test_limites_de_traco_iguais_aos_do_validar():
+    import agrupar_3mf as ag
+
+    assert kit.PAREDE_AVISO_MM == ag.PAREDE_AVISO_MM
+    assert kit.PAREDE_ERRO_MM == ag.PAREDE_ERRO_MM
