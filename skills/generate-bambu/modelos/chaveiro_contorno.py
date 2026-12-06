@@ -34,6 +34,8 @@ TEXTO_PROP_MAX = 1.0   # a área já é a do nome: a letra pode ocupar a altura 
 COR_BASE = '#1f4e9c'
 COR_TEXTO = '#ffffff'
 CHANFRO_BASE = 0.5     # aresta de baixo, contra o pé de elefante; 0 desliga
+ACABAMENTO_TOPO = 'fillet'  # aresta de cima: 'fillet', 'chanfro' ou 'nenhum'
+ACABAMENTO_MM = 0.8    # menor que OFFSET: o nome não fica sobre a curva
 # ----------------------------------------------------------------------------
 
 HELPERS = r'<pasta da skill>/helpers'   # o agente troca pela pasta real da skill
@@ -117,6 +119,7 @@ def run(context):
     corte.participantBodies = [base]
     ext.add(corte)
     kit.chanfro_base(base, CHANFRO_BASE, BASE_CAMADAS * CAMADA)
+    kit.acabamento_topo(base, ACABAMENTO_TOPO, ACABAMENTO_MM, OFFSET, BASE_CAMADAS * CAMADA)
     kit.colorir(base, COR_BASE)
 
     # nome em relevo, num plano no topo da base, no mesmo lugar do guia
