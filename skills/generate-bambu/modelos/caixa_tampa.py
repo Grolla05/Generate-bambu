@@ -7,8 +7,9 @@ avisa o custo: as duas peças dividem as mesmas alturas, então toda camada da t
 sem esse custo, imprima caixa e tampa em placas separadas. A tampa sai deitada, com
 a aba para cima: vire-a depois de impressa. Mude só o bloco de parâmetros e rode
 o arquivo inteiro com fusion_mcp_execute (featureType "script"), com HELPERS
-apontando para a pasta helpers/ da skill. Cantos retos de propósito: com fillet na caixa, a aba
-precisaria do mesmo raio interno menos a folga.
+apontando para a pasta helpers/ da skill. Cantos arredondados: fillet vertical de
+RAIO_CANTO por fora antes do shell (o canto de dentro sai com RAIO_CANTO - parede),
+RAIO_FUNDO no fundo de dentro, e a aba da tampa com o raio de dentro menos a `folga`.
 """
 import importlib
 import json
@@ -33,6 +34,8 @@ COR_TAMPA = None       # None = cor da caixa (1 slot, sem troca); outra cor = sl
 CHANFRO_BASE = 0.5     # aresta de baixo, contra o pé de elefante; 0 desliga
 ACABAMENTO_TOPO = 'fillet'  # aresta de cima: 'fillet', 'chanfro' ou 'nenhum'
 ACABAMENTO_MM = 0.6    # na boca da caixa; menor que meia parede
+RAIO_CANTO = 4.0       # canto vertical por fora; maior que a parede; 0 = canto vivo
+RAIO_FUNDO = 1.5       # fundo de dentro (1 a 2 mm); 0 desliga
 # ----------------------------------------------------------------------------
 
 HELPERS = r'<pasta da skill>/helpers'   # o agente troca pela pasta real da skill
@@ -77,6 +80,10 @@ def run(context):
              ) if camadas_com_troca else None
 
     kit = carregar_kit()
+    raio_dentro = kit.checar_raio_canto(RAIO_CANTO, parede, min(COMPRIMENTO, LARGURA))
+    kit.checar_raio_fundo(RAIO_FUNDO, raio_dentro)
+    # sem RAIO_CANTO, o fillet do fundo também pega o canto vertical de dentro
+    raio_dentro = raio_dentro or RAIO_FUNDO
     cm = kit.cm
     app, des, root = kit.documento_novo()
     VI = adsk.core.ValueInput
@@ -97,12 +104,15 @@ def run(context):
         P(0, 0, 0), P(cm(COMPRIMENTO / 2), cm(LARGURA / 2), 0))
     caixa = ext.addSimple(sk.profiles.item(0), VI.createByString('altura'), NB).bodies.item(0)
     caixa.name = 'slot1_caixa'
+    # fillet vertical antes do shell: o shell herda, canto de dentro com raio - parede
+    kit.fillet_cantos(caixa, RAIO_CANTO)
     topo = max(caixa.faces, key=lambda f: f.centroid.z)
     faces = adsk.core.ObjectCollection.create()
     faces.add(topo)
     si = root.features.shellFeatures.createInput(faces, False)
     si.insideThickness = VI.createByString('parede')
     root.features.shellFeatures.add(si)
+    kit.fillet_interno(caixa, RAIO_FUNDO)
     # depois do shell: só o contorno de fora fica em z = 0
     kit.chanfro_base(caixa, CHANFRO_BASE, parede)
     kit.acabamento_topo(caixa, ACABAMENTO_TOPO, ACABAMENTO_MM, None, parede)
@@ -115,14 +125,17 @@ def run(context):
         P(cm(cx), 0, 0), P(cm(cx + COMPRIMENTO / 2), cm(LARGURA / 2), 0))
     tampa = ext.addSimple(sk2.profiles.item(0), VI.createByString('tampa'), NB).bodies.item(0)
     tampa.name = f'slot{slot_tampa}_tampa'
+    kit.fillet_cantos(tampa, RAIO_CANTO)   # mesmo canto de fora da caixa
 
-    # aba: anel retangular por dentro da parede da caixa, menos a folga
+    # aba: anel retangular por dentro da parede da caixa, menos a folga; o canto segue
+    # o de dentro da caixa menos a folga (folga igual também no canto)
     meia_c = COMPRIMENTO / 2 - parede - FOLGA
     meia_l = LARGURA / 2 - parede - FOLGA
+    raio_aba = max(0.0, raio_dentro - FOLGA)
     sk3 = root.sketches.add(kit.plano_em(root, 'tampa'))
-    R = sk3.sketchCurves.sketchLines.addCenterPointRectangle
-    R(P(cm(cx), 0, 0), P(cm(cx + meia_c), cm(meia_l), 0))
-    R(P(cm(cx), 0, 0), P(cm(cx + meia_c - ABA_PAREDE), cm(meia_l - ABA_PAREDE), 0))
+    kit.retangulo_arredondado(sk3, (cx, 0), meia_c, meia_l, raio_aba)
+    kit.retangulo_arredondado(sk3, (cx, 0), meia_c - ABA_PAREDE, meia_l - ABA_PAREDE,
+                              max(0.0, raio_aba - ABA_PAREDE))
     anel = kit.perfil_por_area(sk3, maior=False)
     ai = ext.createInput(anel, JOIN)
     ai.setDistanceExtent(False, VI.createByString('aba'))
@@ -136,6 +149,8 @@ def run(context):
     print(json.dumps(dict(peca='caixa_tampa',
                           caixa_mm=[COMPRIMENTO, LARGURA, round(ALTURA_CAMADAS * CAMADA, 2)],
                           aba_mm=[round(2 * meia_c, 2), round(2 * meia_l, 2)],
+                          raio_canto_mm=dict(fora=RAIO_CANTO, dentro=round(raio_dentro, 2),
+                                             aba=round(raio_aba, 2), fundo=RAIO_FUNDO),
                           total_mm=[2 * COMPRIMENTO + VAO, LARGURA,
                                     round(ALTURA_CAMADAS * CAMADA, 2)],
                           camadas_com_troca=camadas_com_troca, aviso=aviso,

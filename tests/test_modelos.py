@@ -247,3 +247,30 @@ def test_porta_copo_sem_arco_por_padrao():
     codigo = _codigo(MODELOS / "porta_copo.py")
     assert re.search(r"^TEXTO_ARCO = ''", codigo, re.MULTILINE)
     assert "kit.texto_em_arco(" in codigo
+
+
+@pytest.mark.parametrize("nome", ["caixa_tampa.py", "organizador_gaveta.py"])
+def test_canto_interno_arredondado_por_padrao(nome):
+    """A2 (#63): fillet vertical de fora antes do shell, fundo arredondado depois."""
+    import fusion_kit
+
+    codigo = _codigo(MODELOS / nome)
+
+    def valor(nome_param):
+        return float(re.search(rf"^{nome_param} = ([\d.]+)", codigo, re.MULTILINE).group(1))
+
+    parede = valor("PAREDE_CAMADAS") * 0.12
+    menor = min(valor("COMPRIMENTO"), valor("LARGURA"))
+    dentro = fusion_kit.checar_raio_canto(valor("RAIO_CANTO"), parede, menor)
+    assert dentro > 0
+    assert fusion_kit.checar_raio_fundo(valor("RAIO_FUNDO"), dentro) > 0
+    run = _funcao(codigo, "run")
+    assert run.index("kit.fillet_cantos(") < run.index("shellFeatures.add(")
+    assert run.index("shellFeatures.add(") < run.index("kit.fillet_interno(")
+    assert run.index("kit.fillet_interno(") < run.index("kit.acabamento_topo(")
+
+
+def test_aba_da_tampa_segue_o_canto_de_dentro_menos_a_folga():
+    run = _funcao(_codigo(MODELOS / "caixa_tampa.py"), "run")
+    assert "raio_aba = max(0.0, raio_dentro - FOLGA)" in run
+    assert run.count("kit.retangulo_arredondado(sk3,") == 2

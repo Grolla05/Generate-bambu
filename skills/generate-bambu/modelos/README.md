@@ -16,7 +16,8 @@ na validação de `referencias/fusion-api.md`, com os parâmetros padrão. Refei
 `helpers/fusion_kit.py` em 05/12/2026: mesmos volumes por corpo e `ok: true`.
 
 **Ainda não rodadas no Fusion:** `engrenagem.py`, `suporte_celular.py`, `tag_nome.py`,
-`organizador_gaveta.py`, `porta_cartao.py` e `plaquinha_mesa.py` (05/12/2026). O esqueleto
+`porta_cartao.py` e `plaquinha_mesa.py` (05/12/2026). O `organizador_gaveta.py` rodou com
+`ok: true` em 06/12/2026, com os cantos internos da #63. O esqueleto
 e os contornos passam nos testes, mas falta a rodada no Fusion com `ok: true` na validação:
 na primeira vez que usar uma delas, rode, valide e confira as vistas antes de mostrar.
 
@@ -27,11 +28,11 @@ na primeira vez que usar uma delas, rode, valide e confira as vistas antes de mo
 | `porta_copo.py` | disco Ø90 com borda e texto em relevo | 1 disco, 2 borda + texto | `DIAMETRO`, `TEXTO`, `BORDA_CAMADAS`, `TEXTO_CAMADAS` | copo apoia só no anel: borda 3 camadas acima do texto; chanfro antes do relevo |
 | `placa_texto.py` | letreiro 150 × 50 mm com moldura | 1 placa, 2 moldura, 3 texto se a cor for outra | `TEXTO`, `LARGURA`, `ALTURA`, `COR_TEXTO` | texto que transborda a caixa do `setAsMultiLine`; slot do texto segue a cor |
 | `vaso.py` | vaso de revolução, 80 mm, com pé recuado, boca arredondada e dreno opcional | 1 vaso | `ALTURA_CAMADAS`, `RAIO_BASE`, `RAIO_TOPO`, `PAREDE`, `PE_CAMADAS`, `PE_RECUO`, `DRENO_MM` | Y do sketch é −Z no plano XZ; recusa qualquer trecho do perfil acima de 45° (degrau do pé a 45°); canto piso/parede em arco encolhe até caber |
-| `caixa_tampa.py` | caixa 80 × 60 × 40 mm e tampa de encaixe | 1 caixa e tampa; 2 tampa se `COR_TAMPA` for outra | `COMPRIMENTO`, `LARGURA`, `ALTURA_CAMADAS`, `FOLGA`, `COR_TAMPA` | aba da tampa por dentro da parede menos a `folga`; duas cores lado a lado avisam ~67 camadas com troca |
+| `caixa_tampa.py` | caixa 80 × 60 × 40 mm e tampa de encaixe, cantos arredondados | 1 caixa e tampa; 2 tampa se `COR_TAMPA` for outra | `COMPRIMENTO`, `LARGURA`, `ALTURA_CAMADAS`, `FOLGA`, `COR_TAMPA`, `RAIO_CANTO`, `RAIO_FUNDO` | aba da tampa por dentro da parede menos a `folga`, com o raio de dentro menos a `folga` (folga igual no canto); fillet vertical antes do shell e recusa raio até a parede; duas cores lado a lado avisam ~67 camadas com troca |
 | `engrenagem.py` | engrenagem reta, módulo 2, 20 dentes | 1 engrenagem | `MODULO`, `DENTES`, `FURO`, `ESPESSURA_CAMADAS` | evolvente amostrada ponto a ponto; recusa módulo < 1 mm e furo que come o pé do dente |
 | `suporte_celular.py` | suporte de mesa, encosto a 65° | 1 suporte | `ANGULO`, `ENCOSTO`, `APOIO`, `LARGURA_CAMADAS` | impresso de lado (sem balanço); recusa encosto que passa da base e tomba |
 | `tag_nome.py` | tag de mala 85 × 45 mm com rasgo da alça | 1 placa, 2 nome | `NOME`, `LARGURA`, `ALTURA`, `RASGO` | fillet só nos cantos de fora; nome encolhe até caber ao lado do rasgo |
-| `organizador_gaveta.py` | bandeja 150 × 100 × 40 mm em grade | 1 bandeja | `COLUNAS`, `LINHAS`, `ALTURA_CAMADAS`, `PAREDE_CAMADAS` | uma extrusão por divisória somada à bandeja; recusa parede < 0,8 mm |
+| `organizador_gaveta.py` | bandeja 150 × 100 × 40 mm em grade, cantos de dentro arredondados | 1 bandeja | `COLUNAS`, `LINHAS`, `ALTURA_CAMADAS`, `PAREDE_CAMADAS`, `RAIO_CANTO`, `RAIO_FUNDO` | uma extrusão por divisória somada à bandeja; fundo, pé e junta das divisórias num fillet só; recusa parede < 0,8 mm |
 | `porta_cartao.py` | porta-cartão de visita 100 × 40 mm | 1 base, 2 borda + encosto | `COMPRIMENTO`, `PROFUNDIDADE`, `BORDA_CAMADAS`, `ENCOSTO_CAMADAS` | recusa vão menor que o maço de cartões |
 | `plaquinha_mesa.py` | plaquinha 100 × 45 mm com dois pés de encaixe | 1 placa + pés, 2 texto | `TEXTO`, `LARGURA`, `FOLGA`, `RASGO_CAMADAS` | rasgo do pé = espessura da placa + 2 × folga, tudo deitado na mesma placa |
 
@@ -63,6 +64,15 @@ na primeira vez que usar uma delas, rode, valide e confira as vistas antes de mo
   `porta_cartao.py`), o acabamento vai no topo do relevo, não na base. A tampa da
   `caixa_tampa.py` não leva: a face vista é a de baixo (chanfro de base) e a ponta da
   aba é da #64. O `vaso.py` fica de fora: a boca dele é da #67.
+- Peça oca (caixa, organizador) não fica com canto de **dentro** vivo (junta sujeira e
+  racha na quina): `kit.fillet_cantos(corpo, RAIO_CANTO)` nas arestas verticais de fora
+  **antes** do shell (o shell herda, e o canto de dentro sai com `RAIO_CANTO - parede`)
+  e `kit.fillet_interno(corpo, RAIO_FUNDO)` depois do shell e das divisórias, antes do
+  `acabamento_topo`: pega toda aresta côncava (fundo × parede, fundo × divisória,
+  divisória × parede). `RAIO_CANTO = 0` deixa o canto vivo e `kit.checar_raio_canto()`
+  recusa raio até a parede (o de dentro sairia vivo); `kit.checar_raio_fundo()` recusa
+  fundo maior que o canto de dentro. Peça que encaixa por dentro (aba da tampa) usa
+  `kit.retangulo_arredondado()` com o raio de dentro menos a `folga`.
 - Medidas em **mm** no bloco de parâmetros; o script converte para centímetro.
 - Altura nunca entra solta: é `*_CAMADAS`, multiplicada por 0,12 mm.
 - Uma cor por slot. Mudar a cor de um elemento para outra já usada move o corpo de

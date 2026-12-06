@@ -192,6 +192,48 @@ def checar_acabamento(modo, mm, margem_mm=None, espessura_mm=None):
     return mm
 
 
+# cantos internos (A2): canto vivo de dentro acumula sujeira, concentra tensão e racha
+RAIO_FUNDO_MAX = 3.0
+
+
+def checar_raio_canto(raio_mm, parede_mm, menor_lado_mm=None):
+    """Raio do canto de DENTRO, em mm, para um fillet vertical de `raio_mm` por fora
+    antes do shell (0 = desligado, canto vivo).
+
+    O shell herda o fillet e o canto de dentro sai com `raio_mm - parede_mm`: com o
+    raio até a parede, o de dentro fica vivo de novo, então é recusado. Também recusa
+    raio que come metade do menor lado (`menor_lado_mm`).
+    """
+    if raio_mm == 0:
+        return 0
+    if raio_mm < 0:
+        raise ValueError(f'RAIO_CANTO {raio_mm} mm negativo: use 0 para desligar')
+    if raio_mm <= parede_mm:
+        raise ValueError(f'RAIO_CANTO de {raio_mm} mm não passa da parede de {parede_mm} mm: '
+                         'o canto de dentro sairia vivo; use 0 ou um raio maior que a parede')
+    if menor_lado_mm is not None and raio_mm >= menor_lado_mm / 2:
+        raise ValueError(f'RAIO_CANTO de {raio_mm} mm come metade do lado de '
+                         f'{menor_lado_mm} mm')
+    return raio_mm - parede_mm
+
+
+def checar_raio_fundo(mm, raio_interno_mm=0):
+    """Fillet do fundo de dentro (fundo × parede, fundo × divisória), em mm; 0 desliga.
+
+    No canto arredondado (raio de dentro `raio_interno_mm`, de `checar_raio_canto`), o
+    fillet do fundo corre ao longo do arco: só cabe menor que ele.
+    """
+    if mm == 0:
+        return 0
+    if mm < 0 or mm > RAIO_FUNDO_MAX:
+        raise ValueError(f'RAIO_FUNDO {mm} mm fora de 0 a {RAIO_FUNDO_MAX} mm')
+    if raio_interno_mm and mm >= raio_interno_mm:
+        raise ValueError(f'RAIO_FUNDO de {mm} mm não cabe no canto de dentro de '
+                         f'{round(raio_interno_mm, 2)} mm: aumente RAIO_CANTO ou diminua '
+                         'RAIO_FUNDO')
+    return mm
+
+
 # conferência visual (1d): de onde a câmera olha, nas coordenadas do MODELO (z = altura
 # da peça), e qual eixo aponta para cima na imagem; não depende de o Fusion estar em
 # Y ou Z para cima, ao contrário das vistas com nome do screenshot
@@ -395,6 +437,77 @@ def acabamento_topo(body, modo=ACABAMENTO_TOPO, mm=ACABAMENTO_MM, margem_mm=None
     ci = feats.chamferFeatures.createInput2()
     ci.chamferEdgeSets.addEqualDistanceChamferEdgeSet(arestas, valor, True)
     return feats.chamferFeatures.add(ci)
+
+
+def _fillet(body, arestas, mm):
+    feats = body.parentComponent.features.filletFeatures
+    fi = feats.createInput()
+    fi.edgeSetInputs.addConstantRadiusEdgeSet(
+        arestas, adsk.core.ValueInput.createByString(f'{mm} mm'), True)
+    return feats.add(fi)
+
+
+def fillet_cantos(body, mm):
+    """Fillet de `mm` nas arestas verticais de `body` (bloco antes do shell: o shell
+    herda e o canto de dentro sai com `mm - parede`). `mm = 0` não faz nada."""
+    if not mm:
+        return None
+    arestas = arestas_verticais(body)
+    if arestas.count == 0:
+        raise RuntimeError(f'{body.name}: nenhuma aresta vertical para arredondar')
+    return _fillet(body, arestas, mm)
+
+
+def arestas_concavas(body):
+    """Arestas de canto de DENTRO (côncavas e vivas): fundo × parede, divisória × parede.
+
+    Aresta entre faces tangentes (emenda de um fillet) fica de fora. Côncava: um passo
+    a partir do meio da aresta na direção n1 − n2 (normais das duas faces) cai dentro
+    do corpo; na aresta de fora (convexa) cai fora.
+    """
+    arestas = adsk.core.ObjectCollection.create()
+    dentro = adsk.fusion.PointContainment.PointInsidePointContainment
+    for ed in body.edges:
+        if ed.faces.count != 2:
+            continue
+        meio = ed.pointOnEdge
+        n1, n2 = (f.evaluator.getNormalAtPoint(meio)[1] for f in ed.faces)
+        if n1.dotProduct(n2) > 0.985:   # tangentes (< ~10 graus)
+            continue
+        passo = 0.01                    # cm
+        p = adsk.core.Point3D.create(meio.x + passo * (n1.x - n2.x),
+                                     meio.y + passo * (n1.y - n2.y),
+                                     meio.z + passo * (n1.z - n2.z))
+        if body.pointContainment(p) == dentro:
+            arestas.add(ed)
+    return arestas
+
+
+def fillet_interno(body, mm):
+    """Fillet de `mm` em todo canto de dentro de `body` (`arestas_concavas`): fundo da
+    caixa, pé e junta das divisórias. Chame depois do shell e das divisórias e antes de
+    `chanfro_base`. `mm = 0` não faz nada. Devolve a feature (ou None)."""
+    if not mm:
+        return None
+    arestas = arestas_concavas(body)
+    if arestas.count == 0:
+        raise RuntimeError(f'{body.name}: nenhum canto de dentro para arredondar')
+    return _fillet(body, arestas, mm)
+
+
+def retangulo_arredondado(sk, centro, meia_c, meia_l, raio=0.0):
+    """Retângulo centrado em `centro` = (x, y), meias medidas e raio de canto em mm,
+    no sketch `sk`; `raio = 0` deixa o canto vivo. Devolve as linhas."""
+    P = adsk.core.Point3D.create
+    cx, cy = centro
+    linhas = sk.sketchCurves.sketchLines.addCenterPointRectangle(
+        P(cm(cx), cm(cy), 0), P(cm(cx + meia_c), cm(cy + meia_l), 0))
+    if raio > 0:
+        for i in range(4):
+            a, b = linhas.item(i), linhas.item((i + 1) % 4)
+            sk.sketchCurves.sketchArcs.addFillet(
+                a, a.endSketchPoint.geometry, b, b.startSketchPoint.geometry, cm(raio))
+    return linhas
 
 
 def texto_que_cabe(sk, texto, area, fonte, prop_max=PROP_TEXTO):

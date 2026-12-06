@@ -4,6 +4,9 @@ slot1 = bandeja. Mude só o bloco de parâmetros e rode o arquivo inteiro com
 fusion_mcp_execute (featureType "script"), com HELPERS apontando para a pasta helpers/
 da skill. Parede e divisória têm a mesma espessura, em camadas (fica múltipla de 0,12 e
 acima dos 0,8 mm de fdm-a1.md); cada divisória é uma extrusão própria somada à bandeja.
+Cantos de dentro arredondados: fillet vertical de RAIO_CANTO por fora antes do shell
+(canto de dentro com RAIO_CANTO - parede) e RAIO_FUNDO no fundo, no pé e na junta das
+divisórias, onde a sujeira junta.
 """
 import importlib
 import json
@@ -24,6 +27,8 @@ COR = '#16a085'
 CHANFRO_BASE = 0.5     # aresta de baixo, contra o pé de elefante; 0 desliga
 ACABAMENTO_TOPO = 'fillet'  # aresta de cima: 'fillet', 'chanfro' ou 'nenhum'
 ACABAMENTO_MM = 0.6    # na borda e nas divisórias; menor que meia parede
+RAIO_CANTO = 4.0       # canto vertical por fora; maior que a parede; 0 = canto vivo
+RAIO_FUNDO = 1.5       # fundo, pé e junta das divisórias (1 a 2 mm); 0 desliga
 # ----------------------------------------------------------------------------
 
 HELPERS = r'<pasta da skill>/helpers'   # o agente troca pela pasta real da skill
@@ -63,6 +68,8 @@ def run(context):
         raise RuntimeError('COLUNAS e LINHAS começam em 1')
 
     kit = carregar_kit()
+    raio_dentro = kit.checar_raio_canto(RAIO_CANTO, parede, min(COMPRIMENTO, LARGURA))
+    kit.checar_raio_fundo(RAIO_FUNDO, raio_dentro)
     cm = kit.cm
     app, des, root = kit.documento_novo()
     VI = adsk.core.ValueInput
@@ -78,6 +85,8 @@ def run(context):
         P(0, 0, 0), P(cm(COMPRIMENTO / 2), cm(LARGURA / 2), 0))
     bandeja = ext.addSimple(sk.profiles.item(0), VI.createByString('altura'), NB).bodies.item(0)
     bandeja.name = 'slot1_bandeja'
+    # fillet vertical antes do shell: o shell herda, canto de dentro com raio - parede
+    kit.fillet_cantos(bandeja, RAIO_CANTO)
     topo = max(bandeja.faces, key=lambda f: f.centroid.z)
     faces = adsk.core.ObjectCollection.create()
     faces.add(topo)
@@ -104,6 +113,8 @@ def run(context):
         di.setDistanceExtent(False, VI.createByString('altura - parede'))
         di.participantBodies = [bandeja]
         ext.add(di)
+    # fundo × parede, fundo × divisória e divisória × parede: um fillet só
+    kit.fillet_interno(bandeja, RAIO_FUNDO)
     # depois das divisórias: a boca de cada compartimento é um contorno só no topo
     kit.acabamento_topo(bandeja, ACABAMENTO_TOPO, ACABAMENTO_MM, None, parede)
     kit.colorir(bandeja, COR)
