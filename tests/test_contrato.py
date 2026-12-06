@@ -74,15 +74,26 @@ def _aresta_na_mesa(nz_lado):
     return Obj(boundingBox=caixa, faces=[_face(-1.0), _face(nz_lado)])
 
 
-def _corpo(nome, z0=0.0, z1=0.12, cor="cor_#112233", solido=True, x0=0.0, arestas=()):
-    """Unidades da API: cm. Caixa de 1 × 1 cm."""
+def _faces_da_caixa(x0, y0, z0, x1, y1, z1):
+    """Fundo (normal -z) e topo (+z) de um corpo em forma de caixa, com área em cm²."""
+    def plana(z, nz):
+        caixa = Obj(minPoint=_ponto(x0, y0, z), maxPoint=_ponto(x1, y1, z))
+        return Obj(boundingBox=caixa, area=(x1 - x0) * (y1 - y0), pointOnFace=None,
+                   evaluator=Obj(getNormalAtPoint=lambda _: (True, Obj(z=nz))))
+    return [plana(z0, -1.0), plana(z1, 1.0)]
+
+
+def _corpo(nome, z0=0.0, z1=0.12, cor="cor_#112233", solido=True, x0=0.0, arestas=(),
+           y0=0.0, lado=1.0):
+    """Unidades da API: cm. Caixa de `lado` × `lado` cm (1 × 1 por padrão)."""
     return Obj(
         name=nome,
         edges=list(arestas),
+        faces=_faces_da_caixa(x0, y0, z0, x0 + lado, y0 + lado, z1),
         isSolid=solido,
         volume=1.0,
         appearance=Obj(name=cor) if cor else None,
-        boundingBox=Obj(minPoint=_ponto(x0, 0, z0), maxPoint=_ponto(x0 + 1, 1, z1)),
+        boundingBox=Obj(minPoint=_ponto(x0, y0, z0), maxPoint=_ponto(x0 + lado, y0 + lado, z1)),
     )
 
 
@@ -90,6 +101,54 @@ class _Corpos(list):
     @property
     def count(self):
         return len(self)
+
+
+class _Bloco:
+    """Corpo temporário do TemporaryBRepManager falso: os corpos são caixas."""
+
+    def __init__(self, caixa):
+        self.caixa = caixa     # [x0, y0, z0, x1, y1, z1] ou None (vazio)
+
+    @property
+    def volume(self):
+        if not self.caixa:
+            return 0.0
+        x0, y0, z0, x1, y1, z1 = self.caixa
+        return (x1 - x0) * (y1 - y0) * (z1 - z0)
+
+
+def _caixa_de(corpo):
+    if isinstance(corpo, _Bloco):
+        return corpo.caixa and list(corpo.caixa)
+    mn, mx = corpo.boundingBox.minPoint, corpo.boundingBox.maxPoint
+    return [mn.x, mn.y, mn.z, mx.x, mx.y, mx.z]
+
+
+def _intersecao(alvo, ferramenta, _tipo):
+    a, b = alvo.caixa, _caixa_de(ferramenta)
+    if not a or not b:
+        alvo.caixa = None
+        return True
+    c = [max(a[i], b[i]) for i in range(3)] + [min(a[i], b[i]) for i in range(3, 6)]
+    alvo.caixa = c if all(c[i] < c[i + 3] for i in range(3)) else None
+    return True
+
+
+def _mover(bloco, matriz):
+    t = matriz.translation
+    if bloco.caixa:
+        d = (t.x, t.y, t.z) * 2
+        bloco.caixa = [v + dv for v, dv in zip(bloco.caixa, d, strict=True)]
+    return True
+
+
+def _caixa_orientada(centro, _comprimento, _largura, lx, ly, lz):
+    return Obj(caixa=[centro.x - lx / 2, centro.y - ly / 2, centro.z - lz / 2,
+                      centro.x + lx / 2, centro.y + ly / 2, centro.z + lz / 2])
+
+
+def _matriz():
+    return Obj(translation=Obj(x=0, y=0, z=0))
 
 
 def _validar(corpos, camada=0.012, extras=(), curva=False, interferencias=()):
@@ -110,6 +169,15 @@ def _validar(corpos, camada=0.012, extras=(), curva=False, interferencias=()):
     adsk.core.Application = Obj(get=lambda: Obj(activeProduct=design))
     adsk.core.ObjectCollection = Obj(create=lambda: Obj(add=lambda _: None))
     adsk.fusion.Design = Obj(cast=lambda d: d)
+    adsk.core.Point3D = Obj(create=lambda x, y, z: Obj(x=x, y=y, z=z))
+    adsk.core.Vector3D = Obj(create=lambda x, y, z: Obj(x=x, y=y, z=z))
+    adsk.core.Matrix3D = Obj(create=_matriz)
+    adsk.core.OrientedBoundingBox3D = Obj(create=_caixa_orientada)
+    adsk.fusion.BooleanTypes = Obj(IntersectionBooleanType="intersecao")
+    gerente = Obj(copy=lambda c: _Bloco(_caixa_de(c)), transform=_mover,
+                  createBox=lambda obb: _Bloco(list(obb.caixa)),
+                  booleanOperation=_intersecao)
+    adsk.fusion.TemporaryBRepManager = Obj(get=lambda: gerente)
 
     ini = FUSION_API.index("## Validação (passo 1c)")
     bloco = re.search(r"```python\r?\n(.*?)```", FUSION_API[ini:], re.DOTALL).group(1)
@@ -139,14 +207,17 @@ def _tem_erro(resultado, trecho):
 
 def test_validacao_aprova_peca_boa():
     resultado = _validar([
-        _corpo("slot1_base"),
+        _corpo("slot1_base", lado=3),
         _corpo("slot2_texto_1", z0=0.12, z1=0.204, cor="cor_#ffffff", x0=2),
     ])
 
     assert resultado["ok"] is True
     assert resultado["erros"] == []
     assert resultado["n_slots"] == 2
-    assert resultado["total_mm"] == [30.0, 10.0, 2.04]
+    assert resultado["total_mm"] == [30.0, 30.0, 2.04]
+    assert resultado["apoio"] == {"slot1_base": 100, "slot2_texto_1": 100}
+    assert resultado["base"] == {"area_mm2": 900.0, "lados_mm": [30.0, 30.0]}
+    assert not any("sem apoio" in a or "base de" in a for a in resultado["avisos"])
 
 
 @pytest.mark.parametrize("nome", ["Body1", "slot5_base", "slot0_x", "SLOT1_x", "slot1_"])
@@ -366,6 +437,7 @@ def _aresta_em(x0, y0, x1, y1, nz_lado=0.0):
 
 def _caixa(nome, x0, y0, x1, y1, z1, cor="cor_#112233", arestas=()):
     return Obj(name=nome, edges=list(arestas), isSolid=True, volume=1.0,
+               faces=_faces_da_caixa(x0, y0, 0, x1, y1, z1),
                appearance=Obj(name=cor),
                boundingBox=Obj(minPoint=_ponto(x0, y0, 0), maxPoint=_ponto(x1, y1, z1)))
 
@@ -401,3 +473,81 @@ def test_validacao_na_mesa_ainda_avisa_borda_de_fora_sem_chanfro():
     assert any("slot1_base: 1 aresta(s) de baixo sem chanfro" in a
                for a in resultado["avisos"])
     assert not any("slot2_texto" in a and "sem chanfro" in a for a in resultado["avisos"])
+
+
+# apoio (D4, #53): corpo acima da mesa precisa estar sobre outro corpo
+def _letra_sobre_placa(x0, y0=0.5):
+    """Placa de 4 × 4 cm com 25 camadas e uma letra de 1 × 1 cm por cima."""
+    return [_corpo("slot1_base", z1=0.3, lado=4),
+            _corpo("slot2_texto_1", z0=0.3, z1=0.348, cor="cor_#ffffff", x0=x0, y0=y0)]
+
+
+def test_validacao_mede_apoio_da_letra_toda_sobre_a_placa():
+    resultado = _validar(_letra_sobre_placa(1.5))
+
+    assert resultado["ok"] is True
+    assert resultado["apoio"] == {"slot1_base": 100, "slot2_texto_1": 100}
+
+
+def test_validacao_avisa_letra_com_um_pedaco_fora_da_placa():
+    resultado = _validar(_letra_sobre_placa(1.5, y0=3.2))   # 80% sobre a placa
+
+    assert resultado["ok"] is True
+    assert resultado["apoio"]["slot2_texto_1"] == 80
+    assert any("slot2_texto_1: 20% do fundo sem apoio a 3.00 mm da mesa" in a
+               for a in resultado["avisos"])
+
+
+def test_validacao_recusa_letra_metade_fora_da_placa():
+    resultado = _validar(_letra_sobre_placa(3.6))   # 40% sobre a placa
+
+    assert resultado["ok"] is False
+    assert resultado["apoio"]["slot2_texto_1"] == 40
+    assert _tem_erro(resultado, "slot2_texto_1: 60% do fundo sem apoio")
+
+
+def test_validacao_recusa_letra_flutuando():
+    resultado = _validar(_letra_sobre_placa(6.0))
+
+    assert resultado["apoio"]["slot2_texto_1"] == 0
+    assert _tem_erro(resultado, "slot2_texto_1: 100% do fundo sem apoio")
+
+
+def test_validacao_soma_o_apoio_de_dois_corpos_de_baixo():
+    corpos = [_corpo("slot1_base", z1=0.3, lado=1), _corpo("slot1_base_2", z1=0.3, x0=1, lado=1),
+              _corpo("slot2_ponte", z0=0.3, z1=0.348, cor="cor_#ffffff", x0=0.5)]
+
+    resultado = _validar(corpos)
+
+    assert resultado["apoio"]["slot2_ponte"] == 100
+    assert resultado["ok"] is True
+
+
+def test_validacao_aceita_cor_embutida_na_mesa_sem_aviso_de_apoio_nem_base():
+    resultado = _validar(_placa_virada())
+
+    assert set(resultado["apoio"].values()) == {100}
+    assert resultado["base"]["lados_mm"] == [40.0, 20.0]
+    assert not any("sem apoio" in a or "base de" in a or "toca a mesa" in a
+                   for a in resultado["avisos"])
+
+
+def test_validacao_avisa_base_pequena():
+    resultado = _validar([_corpo("slot1_base", z1=0.24)])   # 10 × 10 mm
+
+    assert any(a.startswith("base de 10 × 10 mm (100 mm²)") for a in resultado["avisos"])
+
+
+def test_texto_do_apoio_e_limites_iguais_aos_do_validar():
+    """O bloco 1c roda sozinho no Fusion: copia limites e texto de agrupar_3mf."""
+    for nome in ("APOIO_AVISO", "APOIO_ERRO", "BASE_MIN_MM"):
+        m = re.search(rf"^{nome} = ([\d.]+)$", FUSION_API, re.MULTILINE)
+        assert m, f"{nome} sumiu de fusion-api.md"
+        assert float(m.group(1)) == getattr(ag, nome)
+    resultado = _validar(_letra_sobre_placa(3.6))
+    esperado = ag.problema_apoio(2, "slot2_texto_1", 0.4, 3.0)
+    assert esperado["nivel"] == "erro"
+    assert esperado["msg"] in resultado["erros"]
+    base = ag.problemas_da_base({"area_mm2": 100.0, "lados_mm": [10.0, 10.0],
+                                 "altura_mm": 2.4})
+    assert base[0]["msg"] in _validar([_corpo("slot1_base", z1=0.24)])["avisos"]

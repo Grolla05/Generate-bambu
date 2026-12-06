@@ -512,6 +512,35 @@ def _espessura(slot, nome, vs, ts, z0, z1):
     return problemas
 
 
+def problema_apoio(slot, nome, fracao, altura_mm):
+    """Item "flutuando" quando menos de APOIO_AVISO do fundo está apoiado, ou None.
+
+    `fracao` é a parte apoiada do fundo (0 a 1), `altura_mm` a distância até a mesa.
+    A mesma conta e o mesmo texto da validação 1c do Fusion e de blender_3mf.validar()
+    (o teste cobra): abaixo de APOIO_ERRO é erro.
+    """
+    if fracao >= APOIO_AVISO:
+        return None
+    nivel = "erro" if fracao < APOIO_ERRO else "aviso"
+    return _problema(
+        "flutuando", nivel, slot, nome,
+        f"{nome}: {100 * (1 - fracao):.0f}% do fundo sem apoio a "
+        f"{altura_mm:.2f} mm da mesa — imprime no ar")
+
+
+def area_do_fundo(verts, tris):
+    """(z0, área em mm²) das faces horizontais viradas para baixo no z mínimo do corpo."""
+    if not verts or not tris:
+        return 0.0, 0.0
+    z0, area = min(v[2] for v in verts), 0.0
+    for a, b, c in tris:
+        p1, p2, p3 = verts[a], verts[b], verts[c]
+        n, area_tri = _normal_e_area(p1, p2, p3)
+        if n and n[2] < -0.999 and abs((p1[2] + p2[2] + p3[2]) / 3 - z0) < _TOL_Z:
+            area += area_tri
+    return z0, area
+
+
 def contato_mesa(corpos, camada=CAMADA_MM):
     """Área que adere à mesa: faces viradas para baixo a menos de meia camada do z mínimo.
 
@@ -613,13 +642,9 @@ def imprimibilidade(slots, camada=CAMADA_MM):
             if -n[2] > seno_suporte:
                 suporte += livre
         if fundo > 0 and z0 - zmin >= camada / 2:
-            fracao = apoiado / fundo
-            if fracao < APOIO_AVISO:
-                nivel = "erro" if fracao < APOIO_ERRO else "aviso"
-                problemas.append(_problema(
-                    "flutuando", nivel, slot, nome,
-                    f"{nome}: {100 * (1 - fracao):.0f}% do fundo sem apoio a "
-                    f"{z0 - zmin:.2f} mm da mesa — imprime no ar"))
+            item = problema_apoio(slot, nome, apoiado / fundo, z0 - zmin)
+            if item:
+                problemas.append(item)
         if balanco >= BALANCO_MIN_MM2:
             dica = ("precisa de suporte" if suporte >= BALANCO_MIN_MM2
                     else "sai, mais feio embaixo")

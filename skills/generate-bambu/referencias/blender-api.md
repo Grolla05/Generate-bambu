@@ -206,7 +206,11 @@ Precisa dar `ok: true`. `validar()` confere contrato, material, malha fechada, v
 limite da máquina, cor única por slot e sobreposição entre cores, sempre na malha com
 modificadores aplicados. Base pequena (ou peça que toca a mesa num ponto) e peça que
 pode tombar entram em `avisos`, com a medida em `base` (`area_mm2`, `lados_mm`): não
-reprovam, mas leve ao resumo ou aplaine (veja [Base plana](#base-plana)). Limite e slots vêm da máquina configurada
+reprovam, mas leve ao resumo ou aplaine (veja [Base plana](#base-plana)). Objeto acima
+da mesa precisa estar **apoiado**: `apoio` traz, por objeto, quanto % do fundo está sobre
+outro (uma cópia descida 0,12 mm cruzada com os de baixo). Abaixo de 95% é aviso
+`N% do fundo sem apoio`, abaixo de 50% é erro: olho encostado num ponto, relevo que
+passou da borda. Limite e slots vêm da máquina configurada
 (`config.py maquina <nome>`), e `b.exportar()` usa os mesmos. Passar
 `b.validar(max_slots=4, limite_mm=175)` continua valendo e vence o config. Se o config
 estiver ilegível, ela usa os limites da A1 e diz o motivo em `avisos` (não reprova). A

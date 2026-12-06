@@ -85,6 +85,7 @@ b.imprimir_json(b.validar())
     assert r["ok"], r
     assert r["total_mm"] == [10, 10, 3]
     assert r["n_slots"] == 2
+    assert r["apoio"] == {"slot1_base": 100, "slot2_relevo": 100}
 
 
 def test_cores_sobrepostas_falham(tmp_path):
@@ -106,6 +107,22 @@ b.imprimir_json(b.validar())
 """)
 
     assert r["interferencias"] == []
+
+
+# apoio (D4, #53): relevo de 4 × 4 mm sobre a base de 10 × 10 (x de -5 a 5)
+@pytest.mark.parametrize("x, pct, nivel", [(4, 75, "avisos"), (5.6, 35, "erros"),
+                                            (9, 0, "erros")])
+def test_relevo_para_fora_da_base_perde_apoio(tmp_path, x, pct, nivel):
+    r = rodar(tmp_path, f"""
+caixa("slot1_base", 0, 0, 0, "#e8b647")
+caixa("slot2_relevo", {x}, 0, 2, "#1a73e8", 4, 4, 1)
+b.imprimir_json(b.validar())
+""")
+
+    assert r["apoio"]["slot2_relevo"] == pct
+    assert r["ok"] is (nivel == "avisos")
+    assert any(f"slot2_relevo: {100 - pct}% do fundo sem apoio a 2.00 mm da mesa" in m
+               for m in r[nivel]), r
 
 
 @pytest.mark.parametrize(
