@@ -397,6 +397,26 @@ def acabamento_topo(body, modo=ACABAMENTO_TOPO, mm=ACABAMENTO_MM, margem_mm=None
     return feats.chamferFeatures.add(ci)
 
 
+def chanfro_arestas(body, arestas, mm):
+    """Chanfro de 45° (`mm` nas duas faces) só nas `arestas` dadas de `body`.
+
+    Para o que `chanfro_base` e `acabamento_topo` não escolhem sozinhos: a entrada
+    da aba de uma tampa (só o contorno de fora da ponta). `arestas` é lista ou
+    ObjectCollection. `mm = 0` ou nenhuma aresta não fazem nada. Devolve a feature
+    (ou None).
+    """
+    colecao = adsk.core.ObjectCollection.create()
+    for ed in arestas:
+        colecao.add(ed)
+    if not mm or colecao.count == 0:
+        return None
+    feats = body.parentComponent.features.chamferFeatures
+    ci = feats.createInput2()
+    ci.chamferEdgeSets.addEqualDistanceChamferEdgeSet(
+        colecao, adsk.core.ValueInput.createByString(f'{mm} mm'), True)
+    return feats.add(ci)
+
+
 def texto_que_cabe(sk, texto, area, fonte, prop_max=PROP_TEXTO):
     """Texto dentro de `area` = (x0, y0, x1, y1) em mm, centrado pela forma real.
 
