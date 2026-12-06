@@ -912,8 +912,10 @@ def test_torcidas_sem_giro_em_parede_reta_e_o_facetado_do_f5():
     reto = [(30.0, 4.0), (40.0, 77.64)]
     f6 = kit.secoes_torcidas(reto, 8, 1.6, 0.0)
     f5 = kit.secoes_facetado(30.0, 4.0, 40.0, 77.64, 8, 1.6)
-    assert [(z, a) for z, a, _ in f6["secoes"]] == pytest.approx(f5["secoes"])
-    assert f6["nucleo"] == pytest.approx(f5["nucleo"])
+    secoes6 = [v for z, a, _ in f6["secoes"] for v in (z, a)]
+    assert secoes6 == pytest.approx([v for par in f5["secoes"] for v in par])
+    nucleo6 = [v for par in f6["nucleo"] for v in par]
+    assert nucleo6 == pytest.approx([v for par in f5["nucleo"] for v in par])
     assert f6["parede_min_mm"] == f5["parede_min_mm"]
 
 
