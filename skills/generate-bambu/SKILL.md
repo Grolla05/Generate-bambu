@@ -28,6 +28,9 @@ não troque a ordem, e não substitua o que cada passo entrega.
   script: no Fusion via `fusion_mcp_execute`, ou no Blender. Medida exata é
   sempre Fusion. Nunca gere SVG, OpenSCAD, CadQuery ou malha solta em Python como
   substituto, e não troque de modelador em silêncio se o escolhido não responder.
+  Importar o SVG ou DXF que o **usuário entregou** (logo dele ou licenciado) não é
+  gerar: o arquivo vira sketch no Fusion e a peça nasce lá, por script (passo 0,
+  item 1). Você nunca escreve, desenha nem redesenha o SVG.
 - **A saída é `.3mf`, e só.** Nunca ZIP, nunca STL, nunca OBJ. São dois
   arquivos: o `.3mf` da peça, com um objeto por slot do AMS, e o fatiado que
   sai dele em `_fatiados/`.
@@ -48,7 +51,7 @@ Arquivos desta skill (leia sob demanda):
 | Arquivo | Quando |
 |---|---|
 | `referencias/fusion-api.md` | peça no Fusion — receitas testadas de script, validação, cor, exportação |
-| `modelos/` | peça no Fusion que casa com chaveiro, porta-copo, placa com texto, vaso, caixa com tampa, engrenagem, suporte de celular, tag de mala, organizador de gaveta, porta-cartão ou plaquinha de mesa — ponto de partida (o README diz quais ainda não rodaram no Fusion) |
+| `modelos/` | peça no Fusion que casa com chaveiro, porta-copo, placa com texto, vaso, caixa com tampa, engrenagem, suporte de celular, tag de mala, organizador de gaveta, porta-cartão, plaquinha de mesa ou logo do próprio usuário (SVG/DXF) em relevo — ponto de partida (o README diz quais ainda não rodaram no Fusion) |
 | `helpers/fusion_kit.py` | peça no Fusion — funções comuns dos modelos (cor, texto, arestas) e a câmera do 1d (zoom, corte); o modelo importa |
 | `referencias/blender-api.md` | peça no Blender — receitas testadas |
 | `helpers/blender_3mf.py` | peça no Blender — importe no script |
@@ -94,6 +97,14 @@ venda a linha é mais firme.
 
 Litofania de foto vale o mesmo: só com imagem do próprio usuário ou licenciada.
 Pergunte de onde vem a foto; sendo dele, sai no Blender (`referencias/blender-api.md`).
+
+**Logo ou desenho em arquivo (SVG, DXF) do usuário** passa pela mesma triagem antes de
+abrir o arquivo: pergunte de quem é. Logo dele (da loja, da marca dele) ou licenciado
+para esse uso: importe como sketch com `modelos/logo_relevo.py` (`kit.importar_desenho`)
+e siga o fluxo normal. Marca, time, personagem ou logo de outra empresa: é design de
+terceiro, e ter o arquivo pronto não muda a autoria; não importe e ofereça as saídas
+do caso A. Só arquivo que o usuário entregou: você não gera, não baixa e não vetoriza o
+desenho por ele.
 
 **2. O pedido é geometria construída?** Placa, letreiro, chaveiro,
 lembrancinha, ímã, porta-copo, quadro em relevo, engrenagem, vaso, pote,
@@ -428,6 +439,7 @@ não tem essa trava.
 | Placa, letreiro, chaveiro, ímã, porta-copo | sketch + extrusão; relevo de cor como corpo novo num plano deslocado |
 | Quadro/brasão em camadas | uma extrusão por cor, cada uma num plano `N * camada` acima: uma troca por faixa |
 | Texto | `sketchTexts` + extrusão; uma letra por corpo, mesmo `slotN_` |
+| Logo do usuário (SVG/DXF dele, autoria triada) | `kit.importar_desenho` (sketch por cor ou camada) + extrusão por cor |
 | Vaso, pote, cúpula, anel | `revolveFeatures` com o perfil da parede (no plano XZ, Y do sketch = −Z) |
 | Caixa, copo, estojo | extrusão + `shellFeatures` |
 | Bordas | `filletFeatures`; chanfro de 0,5–1 mm na base contra empenamento |

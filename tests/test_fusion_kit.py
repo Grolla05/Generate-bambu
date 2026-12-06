@@ -54,7 +54,8 @@ def test_so_usa_stdlib_e_adsk():
         if isinstance(no, (ast.Import, ast.ImportFrom))
         for apelido in (no.names if isinstance(no, ast.Import) else [ast.alias(no.module or "")])
     }
-    assert raizes <= {"adsk", "math", "re"}, raizes
+    # os, shutil, tempfile e xml: SVG do usuário separado por cor (#74)
+    assert raizes <= {"adsk", "math", "os", "re", "shutil", "tempfile", "xml"}, raizes
 
 
 def test_nao_exporta_nem_salva():
@@ -983,3 +984,150 @@ def test_torcidas_seguem_a_spline_com_nucleo_no_meio_da_parede():
 def test_torcidas_limita_as_secoes():
     f = kit.secoes_torcidas([(30.0, 4.0), (40.0, 77.64)], 12, 1.6, 120.0)
     assert f["n_secoes"] == kit.SECOES_MAX
+
+
+# --- desenho do usuário (F7, #74) -----------------------------------------------------
+
+FIXTURES = SKILL.parent.parent / "tests" / "fixtures"
+SVG_DUAS_CORES = (FIXTURES / "desenho_duas_cores.svg").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(("valor", "hexcor"), [
+    ("#ABC", "#aabbcc"), ("#0A2989", "#0a2989"), ("rgb(10, 20, 30)", "#0a141e"),
+    ("rgb(100%, 0%, 0%)", "#ff0000"), ("White", "#ffffff"), ("none", "none"),
+    ("url(#degrade)", None), ("currentColor", None), (None, None),
+])
+def test_normalizar_cor(valor, hexcor):
+    assert kit.normalizar_cor(valor) == hexcor
+
+
+def test_grupos_da_fixture_por_cor_na_ordem_do_arquivo():
+    info = kit.grupos_svg(SVG_DUAS_CORES)
+    assert info["por"] == "cor" and info["avisos"] == []
+    # o quadrado pega a cor do <style> (.fundo); a barra, do atributo; os dois juntos
+    assert [(g["chave"], g["elementos"]) for g in info["grupos"]] == \
+        [("#0a2989", 2), ("#ffffff", 1)]
+
+
+def test_grupos_herdam_fill_do_g_e_preto_sem_fill():
+    svg = ('<svg xmlns="http://www.w3.org/2000/svg"><g fill="red"><rect width="1" '
+           'height="1"/><circle r="1" style="fill:#00f"/></g><path d="M0 0 L1 0 L1 1 Z"/>'
+           '</svg>')
+    assert [g["chave"] for g in kit.grupos_svg(svg)["grupos"]] == \
+        ["#ff0000", "#0000ff", "#000000"]
+
+
+def test_grupos_por_camada_do_inkscape():
+    ink = "http://www.inkscape.org/namespaces/inkscape"
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="{ink}">'
+           '<g inkscape:groupmode="layer" inkscape:label="Fundo"><rect fill="#111" '
+           'width="1" height="1"/><rect fill="#111" width="2" height="1"/></g>'
+           '<g inkscape:groupmode="layer" inkscape:label="Letras"><path fill="#eee" '
+           'd="M0 0 L1 0 L1 1 Z"/></g></svg>')
+    info = kit.grupos_svg(svg)
+    assert info["por"] == "camada"
+    assert [(g["chave"], g["cor"]) for g in info["grupos"]] == \
+        [("Fundo", "#111111"), ("Letras", "#eeeeee")]
+
+
+def test_grupos_avisam_traco_texto_e_imagem():
+    svg = ('<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0 L1 1" fill="none" '
+           'stroke="#000"/><text>Oi</text><image href="x.png"/>'
+           '<defs><rect id="r" width="1" height="1"/></defs></svg>')
+    info = kit.grupos_svg(svg)
+    assert [g["chave"] for g in info["grupos"]] == [kit.SEM_COR]   # o rect do defs não conta
+    juntos = " ".join(info["avisos"])
+    assert "texto" in juntos and "bitmap" in juntos and "traço" in juntos
+
+
+def test_grupos_recusam_svg_vazio_e_nao_svg():
+    with pytest.raises(ValueError, match="sem forma"):
+        kit.grupos_svg('<svg xmlns="http://www.w3.org/2000/svg"><text>x</text></svg>')
+    with pytest.raises(ValueError, match="não é SVG"):
+        kit.grupos_svg("<html/>")
+
+
+def test_svg_do_grupo_mantem_viewbox_e_so_as_formas_do_grupo():
+    branco = kit.svg_do_grupo(SVG_DUAS_CORES, "#ffffff")
+    assert 'viewBox="0 0 40 30"' in branco
+    assert "<circle" in branco and "<rect" not in branco and "<path" not in branco
+    info = kit.grupos_svg(branco)
+    assert [g["chave"] for g in info["grupos"]] == ["#ffffff"]
+    azul = kit.grupos_svg(kit.svg_do_grupo(SVG_DUAS_CORES, "#0a2989"))
+    assert [(g["chave"], g["elementos"]) for g in azul["grupos"]] == [("#0a2989", 2)]
+    with pytest.raises(ValueError, match="não existe"):
+        kit.svg_do_grupo(SVG_DUAS_CORES, "#123456")
+
+
+def test_escala_desenho_mantem_a_proporcao():
+    fator, altura = kit.escala_desenho(8.73, 6.88, 60.0)   # fixture importada, em mm
+    assert fator == pytest.approx(60 / 8.73)
+    assert altura == pytest.approx(6.88 * 60 / 8.73)
+    with pytest.raises(ValueError, match="sem área"):
+        kit.escala_desenho(0, 5, 60)
+    with pytest.raises(ValueError, match="pelo menos"):
+        kit.escala_desenho(10, 5, 2)
+
+
+QUADRADO = [(0, 0), (10, 0), (10, 10), (0, 10)]
+FURO = [(3, 3), (7, 3), (7, 7), (3, 7)]
+ILHA = [(4, 4), (6, 4), (6, 6), (4, 6)]
+
+
+def test_ponto_interno_cai_dentro_de_c_e_de_anel():
+    c = [(0, 0), (10, 0), (10, 2), (2, 2), (2, 8), (10, 8), (10, 10), (0, 10)]
+    p = kit.ponto_interno([c])
+    assert kit.ponto_no_poligono(p, c)
+    anel = kit.ponto_interno([QUADRADO, FURO])
+    assert kit.ponto_no_poligono(anel, QUADRADO) and not kit.ponto_no_poligono(anel, FURO)
+
+
+def test_perfis_cheios_par_impar():
+    # anel (quadrado - furo), furo - ilha, ilha: cheio, vazio, cheio
+    assert kit.perfis_cheios([[QUADRADO, FURO], [FURO, ILHA], [ILHA]]) == [True, False, True]
+    # duas formas lado a lado, nenhuma cerca a outra
+    lado = [(20, 0), (30, 0), (30, 10), (20, 10)]
+    assert kit.perfis_cheios([[QUADRADO], [lado]]) == [True, True]
+
+
+def test_encadear_vira_curva_do_avesso():
+    # quatro lados de um quadrado, o primeiro e o terceiro ao contrário
+    lados = [[(10, 0), (0, 0)], [(10, 0), (10, 10)], [(0, 10), (10, 10)], [(0, 10), (0, 0)]]
+    poli = kit.encadear(lados)
+    assert len(poli) == 4 and set(poli) == {(0, 0), (10, 0), (10, 10), (0, 10)}
+    assert kit._area_poligono(poli) == pytest.approx(100)
+
+
+def test_traco_da_tira_e_da_mancha_com_curva_dividida():
+    # tira 1 x 20: 2 x 20 / 42 ~ 0,95
+    tira = dict(area=20.0, curvas={"a": 20.0, "b": 1.0, "c": 20.0, "d": 1.0})
+    assert kit.traco_dos_perfis([tira]) == [pytest.approx(40 / 42)]
+    # dois quadrados 5 x 5 que dividem a curva "m": uma mancha 10 x 5, sem a curva do meio
+    esq = dict(area=25.0, curvas={"m": 5.0, "e1": 5.0, "e2": 5.0, "e3": 5.0})
+    dir_ = dict(area=25.0, curvas={"m": 5.0, "d1": 5.0, "d2": 5.0, "d3": 5.0})
+    assert kit.traco_dos_perfis([esq, dir_]) == [pytest.approx(2 * 50 / 30)]
+
+
+def test_aviso_traco_do_desenho_com_os_limites_do_validar():
+    assert kit.aviso_traco_desenho(1.2, 60)["nivel"] is None
+    assert kit.aviso_traco_desenho(None, 60)["nivel"] is None
+    aviso = kit.aviso_traco_desenho(0.6, 60)
+    assert aviso["nivel"] == "aviso" and aviso["largura_sugerida_mm"] == 80
+    erro = kit.aviso_traco_desenho(0.3, 60)
+    assert erro["nivel"] == "erro" and "LARGURA_MM" in erro["aviso"]
+    assert kit.PAREDE_AVISO_MM == 0.8 and kit.PAREDE_ERRO_MM == 0.4
+
+
+def test_slots_dos_grupos():
+    grupos = [dict(chave="#0a2989", cor="#0a2989"), dict(chave="#ffffff", cor="#ffffff"),
+              dict(chave=kit.SEM_COR, cor=None)]
+    slots, avisos = kit.slots_dos_grupos(grupos, {"#0a2989": "#0A2989"}, "#FFFFFF",
+                                         "#000000", 4)
+    # sem cor vai com a cor padrão (branco), e divide o slot com o grupo branco
+    assert slots == [dict(slot=2, cor="#0a2989"), dict(slot=3, cor="#ffffff"),
+                     dict(slot=3, cor="#ffffff")]
+    assert len(avisos) == 1 and "cores.py snap" in avisos[0]
+    um, _ = kit.slots_dos_grupos(grupos, {}, "#FFFFFF", "#000000", 4, uma_cor=True)
+    assert {s["slot"] for s in um} == {2}
+    with pytest.raises(ValueError, match="slots"):
+        kit.slots_dos_grupos(grupos, {kit.SEM_COR: "#FF6A13"}, "#FFFFFF", "#000000", 3)

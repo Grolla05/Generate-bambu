@@ -13,7 +13,11 @@ As funções puras (sem `adsk`) também rodam fora do Fusion, para os testes.
 """
 
 import math
+import os
 import re
+import shutil
+import tempfile
+import xml.etree.ElementTree as ET
 
 try:
     import adsk.core
@@ -709,6 +713,19 @@ def retangulo_arredondado(sk, centro, meia_c, meia_l, raio=0.0):
     return linhas
 
 
+def _parametro_embutido(comp, profundidade_camadas):
+    """User Parameter `embutido` (`N * camada`), criado na primeira chamada. Devolve os mm."""
+    mm = profundidade_embutido(profundidade_camadas)
+    up = adsk.fusion.Design.cast(comp.parentDesign).userParameters
+    expr = f'{profundidade_camadas} * camada' if up.itemByName('camada') else f'{mm} mm'
+    par = up.itemByName('embutido')
+    if par is None:
+        up.add('embutido', adsk.core.ValueInput.createByString(expr), 'mm', 'cor embutida')
+    elif abs(par.value * 10 - mm) > 1e-6:
+        raise ValueError(f'parâmetro embutido já vale {par.value * 10:.2f} mm, não {mm} mm')
+    return mm
+
+
 def embutir(corpo_base, perfis, profundidade_camadas=EMBUTIDO_CAMADAS):
     """Cor embutida rente ao topo de `corpo_base`: rebaixo com a forma de `perfis` e corpo
     novo da outra cor preenchendo, os dois com `profundidade_camadas` x camada.
@@ -724,16 +741,8 @@ def embutir(corpo_base, perfis, profundidade_camadas=EMBUTIDO_CAMADAS):
     Devolve a ExtrudeFeature do corpo novo: nomeie e colora `feature.bodies` (uma
     letra por corpo), como no relevo.
     """
-    mm = profundidade_embutido(profundidade_camadas)
     comp = corpo_base.parentComponent
-    des = adsk.fusion.Design.cast(comp.parentDesign)
-    up = des.userParameters
-    expr = f'{profundidade_camadas} * camada' if up.itemByName('camada') else f'{mm} mm'
-    par = up.itemByName('embutido')
-    if par is None:
-        up.add('embutido', adsk.core.ValueInput.createByString(expr), 'mm', 'cor embutida')
-    elif abs(par.value * 10 - mm) > 1e-6:
-        raise ValueError(f'parâmetro embutido já vale {par.value * 10:.2f} mm, não {mm} mm')
+    _parametro_embutido(comp, profundidade_camadas)
     z_topo = corpo_base.boundingBox.maxPoint.z
     vol_antes = corpo_base.volume
     op = adsk.fusion.FeatureOperations
@@ -2243,3 +2252,627 @@ def amostrar_curva(curva, n=200):
     _, pts = ev.getPointsAtParameters([t0 + (t1 - t0) * i / n for i in range(n + 1)])
     rz = [(math.hypot(q.x, q.y) * 10, q.z * 10) for q in pts]
     return rz if rz[0][1] <= rz[-1][1] else rz[::-1]
+
+
+# --- desenho do usuário importado (F7) ----------------------------------------
+# Logo ou desenho que o USUÁRIO entrega (SVG ou DXF, dele ou licenciado: triagem de
+# autoria, caso A de limites.md) vira sketch no Fusion, e daí é o fluxo de sempre de
+# extrusão por cor. A skill nunca GERA o SVG: só importa o arquivo que recebeu.
+# Cada cor de preenchimento (ou camada do Inkscape, ou layer do DXF) vira um grupo de
+# perfis; sem essa informação, tudo vai num grupo só.
+_NS = {
+    'svg': 'http://www.w3.org/2000/svg',
+    'xlink': 'http://www.w3.org/1999/xlink',
+    'inkscape': 'http://www.inkscape.org/namespaces/inkscape',
+    'sodipodi': 'http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd',
+}
+for _prefixo, _uri in _NS.items():
+    ET.register_namespace('' if _prefixo == 'svg' else _prefixo, _uri)
+FORMAS_SVG = ('path', 'rect', 'circle', 'ellipse', 'polygon', 'polyline')
+# fora do desenho: definição, recorte, metadado (o Fusion não desenha isso como peça)
+_FORA_SVG = ('defs', 'clipPath', 'mask', 'symbol', 'marker', 'pattern', 'metadata', 'title',
+             'desc', 'style', 'linearGradient', 'radialGradient', 'filter')
+_AVISO_SVG = {
+    'text': 'texto no SVG não vira curva no Fusion: converta em curvas (Inkscape: Caminho '
+            '→ Objeto para caminho) antes de importar',
+    'image': 'imagem (bitmap) no SVG fica de fora: só vetor vira sketch',
+    'use': 'elemento <use> (clone) pode não importar: desfaça os clones antes',
+}
+CORES_SVG = {
+    'black': '#000000', 'white': '#ffffff', 'red': '#ff0000', 'green': '#008000',
+    'lime': '#00ff00', 'blue': '#0000ff', 'yellow': '#ffff00', 'cyan': '#00ffff',
+    'aqua': '#00ffff', 'magenta': '#ff00ff', 'fuchsia': '#ff00ff', 'gray': '#808080',
+    'grey': '#808080', 'silver': '#c0c0c0', 'maroon': '#800000', 'olive': '#808000',
+    'navy': '#000080', 'purple': '#800080', 'teal': '#008080', 'orange': '#ffa500',
+    'pink': '#ffc0cb', 'brown': '#a52a2a', 'gold': '#ffd700',
+}
+SEM_COR = 'sem_cor'       # chave do grupo sem preenchimento (traço só, degradê, DXF)
+DESENHO_MIN_MM = 5.0      # largura mínima do desenho importado
+
+
+def normalizar_cor(valor):
+    """'#ABC', '#aabbcc', 'rgb(10, 20, 30)', 'red' -> '#rrggbb'; 'none' -> 'none'; o resto,
+    None (degradê `url(#...)`, `currentColor` sem cor, valor estranho)."""
+    if valor is None:
+        return None
+    v = valor.strip().lower()
+    if v in ('none', 'transparent'):
+        return 'none'
+    if v in CORES_SVG:
+        return CORES_SVG[v]
+    if re.fullmatch(r'#[0-9a-f]{3}', v):
+        return '#' + ''.join(c * 2 for c in v[1:])
+    if re.fullmatch(r'#[0-9a-f]{6}', v):
+        return v
+    m = re.fullmatch(r'rgb\(\s*(\d+)%?\s*,\s*(\d+)%?\s*,\s*(\d+)%?\s*\)', v)
+    if m:
+        pct = '%' in v
+        canais = [round(int(c) * 2.55) if pct else int(c) for c in m.groups()]
+        return '#' + ''.join(f'{min(c, 255):02x}' for c in canais)
+    return None
+
+
+def _props_css(texto):
+    """'fill: #fff; stroke:none' -> {'fill': '#fff', 'stroke': 'none'}."""
+    props = {}
+    for item in (texto or '').split(';'):
+        if ':' in item:
+            k, v = item.split(':', 1)
+            props[k.strip().lower()] = v.strip()
+    return props
+
+
+def _regras_css(raiz):
+    """Regras simples dos <style> do SVG (`.classe`, `#id`, `elemento`, listas com vírgula):
+    {seletor: props}. É o que o Illustrator exporta (`.cls-1{fill:#0a2989;}`)."""
+    regras = {}
+    for st in raiz.iter():
+        if _tag(st) != 'style' or not st.text:
+            continue
+        css = re.sub(r'/\*.*?\*/', '', st.text, flags=re.DOTALL)
+        for seletores, corpo in re.findall(r'([^{}]+)\{([^}]*)\}', css):
+            for sel in seletores.split(','):
+                regras.setdefault(sel.strip(), {}).update(_props_css(corpo))
+    return regras
+
+
+def _tag(el):
+    return el.tag.rsplit('}', 1)[-1] if isinstance(el.tag, str) else ''
+
+
+def _prop(el, nome, regras):
+    """Valor de `nome` declarado no próprio elemento: style > CSS (id > classe > tag) >
+    atributo de apresentação. None se não declara (herda do pai)."""
+    estilo = _props_css(el.get('style'))
+    if nome in estilo:
+        return estilo[nome]
+    for sel in [f'#{el.get("id")}'] + [f'.{c}' for c in (el.get('class') or '').split()] \
+            + [_tag(el)]:
+        if nome in regras.get(sel, {}):
+            return regras[sel][nome]
+    return el.get(nome)
+
+
+def _formas_svg(raiz):
+    """Formas desenháveis do SVG, na ordem do arquivo: [(elemento, cor, camada)], e avisos.
+
+    `cor` é '#rrggbb', 'none' ou None (sem cor conhecida); sem `fill` em lugar nenhum, o
+    SVG pinta de preto. `camada` é o rótulo da camada do Inkscape que contém a forma.
+    """
+    regras = _regras_css(raiz)
+    formas, avisos = [], []
+    chave_grupo = f'{{{_NS["inkscape"]}}}groupmode'
+    chave_rotulo = f'{{{_NS["inkscape"]}}}label'
+
+    def visitar(el, fill, cor_atual, camada):
+        tag = _tag(el)
+        if tag in _FORA_SVG:
+            return
+        if tag in _AVISO_SVG:
+            if _AVISO_SVG[tag] not in avisos:
+                avisos.append(_AVISO_SVG[tag])
+            return
+        cor_el = _prop(el, 'color', regras)
+        cor_atual = cor_el if cor_el and cor_el != 'inherit' else cor_atual
+        f = _prop(el, 'fill', regras)
+        if f and f != 'inherit':
+            fill = cor_atual if f.strip().lower() == 'currentcolor' else f
+        for opac in ('opacity', 'fill-opacity'):
+            v = _prop(el, opac, regras)
+            if v is not None and re.fullmatch(r'0*\.?0*', v.strip()):
+                fill = 'none'
+        if el.get(chave_grupo) == 'layer':
+            camada = el.get(chave_rotulo) or el.get('id') or f'camada_{len(formas)}'
+        if tag in FORMAS_SVG:
+            formas.append((el, normalizar_cor(fill), camada))
+        for filho in el:
+            visitar(filho, fill, cor_atual, camada)
+
+    visitar(raiz, '#000000', '#000000', None)
+    return formas, avisos
+
+
+def _chave_da_forma(cor, camada, por_camada):
+    if por_camada:
+        return camada or SEM_COR
+    return cor if cor and cor != 'none' else SEM_COR
+
+
+def grupos_svg(texto):
+    """Grupos de cor de um SVG, na ordem em que aparecem (o que vem depois pinta por cima).
+
+    Duas camadas do Inkscape ou mais: um grupo por camada (a cor é a mais usada nela).
+    Senão, um grupo por cor de preenchimento. Forma sem preenchimento (só traço) ou com
+    degradê cai em `SEM_COR`, com aviso: o Fusion importa o traço como linha de centro,
+    e o contorno fechado vira área cheia.
+
+    Devolve dict(grupos=[dict(chave, cor, camada, elementos)], por='cor'|'camada',
+    avisos=[...]).
+    """
+    raiz = ET.fromstring(texto)
+    if _tag(raiz) != 'svg':
+        raise ValueError('arquivo não é SVG (raiz não é <svg>)')
+    formas, avisos = _formas_svg(raiz)
+    if not formas:
+        raise ValueError('SVG sem forma desenhável (path, rect, circle, ellipse, polygon, '
+                         'polyline)')
+    camadas = {c for _, _, c in formas if c}
+    por_camada = len(camadas) >= 2
+    grupos = {}
+    for _, cor, camada in formas:
+        chave = _chave_da_forma(cor, camada, por_camada)
+        g = grupos.setdefault(chave, dict(chave=chave, cores={}, camada=camada if por_camada
+                                          else None, elementos=0))
+        g['elementos'] += 1
+        if cor and cor != 'none':
+            g['cores'][cor] = g['cores'].get(cor, 0) + 1
+    if any(cor in (None, 'none') for _, cor, _ in formas):
+        avisos.append('forma sem cor de preenchimento (só traço ou degradê): o Fusion importa '
+                      'a linha de centro e o contorno fechado vira área cheia; converta o '
+                      'traço em caminho (Inkscape: Caminho → Traço para caminho)')
+    saida = []
+    for g in grupos.values():
+        cores = g.pop('cores')
+        g['cor'] = max(cores, key=cores.get) if cores else None
+        saida.append(g)
+    return dict(grupos=saida, por='camada' if por_camada else 'cor', avisos=avisos)
+
+
+def svg_do_grupo(texto, chave):
+    """O SVG só com as formas do grupo `chave` (de `grupos_svg`): mesmo `viewBox`, mesmos
+    `<g>` e transformações, para que cada grupo caia no mesmo lugar ao importar."""
+    raiz = ET.fromstring(texto)
+    formas, _ = _formas_svg(raiz)
+    por_camada = len({c for _, _, c in formas if c}) >= 2
+    pais = {filho: pai for pai in raiz.iter() for filho in pai}
+    manter = {id(el) for el, cor, camada in formas
+              if _chave_da_forma(cor, camada, por_camada) == chave}
+    if not manter:
+        raise ValueError(f'grupo {chave!r} não existe no SVG')
+    for el in list(raiz.iter()):
+        if (_tag(el) in FORMAS_SVG and id(el) not in manter) or _tag(el) in _AVISO_SVG:
+            pais[el].remove(el)
+    return ET.tostring(raiz, encoding='unicode')
+
+
+def escala_desenho(largura_atual, altura_atual, largura_mm):
+    """Fator que leva o desenho à `largura_mm` mantendo a proporção: (fator, altura_mm)."""
+    if largura_atual <= 0 or altura_atual <= 0:
+        raise ValueError('desenho sem área (largura ou altura zero)')
+    if largura_mm < DESENHO_MIN_MM:
+        raise ValueError(f'LARGURA_MM de {largura_mm} mm: o desenho precisa de pelo menos '
+                         f'{DESENHO_MIN_MM:g} mm')
+    fator = largura_mm / largura_atual
+    return fator, altura_atual * fator
+
+
+def ponto_no_poligono(p, poligono):
+    """True se `p` = (x, y) cai dentro de `poligono` [(x, y), ...] (par-ímpar)."""
+    x, y = p
+    dentro = False
+    n = len(poligono)
+    for i in range(n):
+        (x1, y1), (x2, y2) = poligono[i], poligono[(i + 1) % n]
+        if (y1 > y) != (y2 > y) and x < x1 + (y - y1) * (x2 - x1) / (y2 - y1):
+            dentro = not dentro
+    return dentro
+
+
+def _area_poligono(poligono):
+    n = len(poligono)
+    return abs(sum(poligono[i][0] * poligono[(i + 1) % n][1]
+                   - poligono[(i + 1) % n][0] * poligono[i][1] for i in range(n))) / 2
+
+
+def ponto_interno(aneis):
+    """Um ponto dentro da região de `aneis` (contorno de fora primeiro, depois os furos).
+
+    Varre linhas horizontais e pega o meio do trecho mais largo entre dois cruzamentos:
+    serve para forma côncava (C, L) e com furo, onde o centróide cai fora.
+    """
+    ys = [p[1] for p in aneis[0]]
+    y0, y1 = min(ys), max(ys)
+    for frac in (0.5, 0.37, 0.63, 0.25, 0.75, 0.13, 0.87, 0.05, 0.95):
+        y = y0 + (y1 - y0) * frac
+        xs = []
+        for anel in aneis:
+            n = len(anel)
+            for i in range(n):
+                (xa, ya), (xb, yb) = anel[i], anel[(i + 1) % n]
+                if (ya > y) != (yb > y):
+                    xs.append(xa + (y - ya) * (xb - xa) / (yb - ya))
+        xs.sort()
+        trechos = [(xs[i + 1] - xs[i], xs[i]) for i in range(0, len(xs) - 1, 2)]
+        if trechos:
+            largura, x = max(trechos)
+            if largura > 1e-9:
+                return (x + largura / 2, y)
+    raise ValueError('perfil sem área: nenhum ponto interno')
+
+
+def perfis_cheios(perfis):
+    """Quais perfis do sketch são cheios: [bool] para `perfis` = [[contorno, furo, ...]].
+
+    O Fusion divide o desenho em regiões: o furo do "o" também vira perfil. Conta quantos
+    contornos de fora (de perfis maiores) cercam um ponto interno de cada perfil: par é
+    cheio (0 = forma, 2 = ilha dentro do furo), ímpar é furo. É a regra par-ímpar do SVG;
+    em `nonzero` com subcaminhos no mesmo sentido, um furo pode sair cheio no original.
+    """
+    pontos = [ponto_interno(p) for p in perfis]
+    areas = [_area_poligono(p[0]) for p in perfis]
+    cheios = []
+    for i, pt in enumerate(pontos):
+        cerca = sum(1 for j, p in enumerate(perfis)
+                    if j != i and areas[j] > areas[i] and ponto_no_poligono(pt, p[0]))
+        cheios.append(cerca % 2 == 0)
+    return cheios
+
+
+def encadear(curvas):
+    """Polígono fechado a partir dos pontos de cada curva de um laço, na ordem do laço mas
+    com sentido qualquer (o Fusion não garante): vira cada curva para emendar na anterior."""
+    curvas = [list(c) for c in curvas if c]
+    if not curvas:
+        return []
+    if len(curvas) > 1:
+        a, b = curvas[0], curvas[1]
+        if min(math.dist(a[0], b[0]), math.dist(a[0], b[-1])) < \
+                min(math.dist(a[-1], b[0]), math.dist(a[-1], b[-1])):
+            curvas[0] = a[::-1]
+    pontos = list(curvas[0])
+    for c in curvas[1:]:
+        if math.dist(pontos[-1], c[-1]) < math.dist(pontos[-1], c[0]):
+            c = c[::-1]
+        pontos.extend(c[1:] if math.dist(pontos[-1], c[0]) < 1e-9 else c)
+    if len(pontos) > 1 and math.dist(pontos[0], pontos[-1]) < 1e-9:
+        pontos.pop()
+    return pontos
+
+
+def traco_dos_perfis(perfis):
+    """Traço estimado (mm) de cada mancha: [float], uma por grupo de perfis encostados.
+
+    `perfis` = [dict(area=mm², curvas={id: comprimento_mm})], só os cheios. Perfis que
+    dividem uma curva são uma mancha só (duas formas da mesma cor sobrepostas); a curva
+    dividida não conta no perímetro. Traço = 2 × área / perímetro: exato numa tira
+    comprida, metade do lado num quadrado (estimativa por baixo, erra do lado do aviso),
+    a mesma conta do `TRACO_FONTE` (D5).
+    """
+    pai = list(range(len(perfis)))
+
+    def raiz(i):
+        while pai[i] != i:
+            pai[i] = pai[pai[i]]
+            i = pai[i]
+        return i
+
+    dono = {}
+    for i, p in enumerate(perfis):
+        for cid in p['curvas']:
+            if cid in dono:
+                pai[raiz(i)] = raiz(dono[cid])
+            else:
+                dono[cid] = i
+    manchas = {}
+    for i, p in enumerate(perfis):
+        m = manchas.setdefault(raiz(i), dict(area=0.0, curvas={}))
+        m['area'] += p['area']
+        for cid, comp in p['curvas'].items():
+            usado = m['curvas'].get(cid)
+            m['curvas'][cid] = (comp, 1) if usado is None else (comp, usado[1] + 1)
+    tracos = []
+    for m in manchas.values():
+        perimetro = sum(comp for comp, vezes in m['curvas'].values() if vezes == 1)
+        if perimetro > 0:
+            tracos.append(2 * m['area'] / perimetro)
+    return tracos
+
+
+def aviso_traco_desenho(traco_mm, largura_mm):
+    """Nível e texto para o traço mais fino do desenho, com os limites do validar.py
+    (PAREDE_AVISO_MM, PAREDE_ERRO_MM): dict(nivel=None|'aviso'|'erro', aviso, largura_sugerida_mm).
+    A largura sugerida é a que leva o traço a PAREDE_AVISO_MM, mantida a proporção."""
+    if traco_mm is None or traco_mm >= PAREDE_AVISO_MM:
+        return dict(nivel=None, aviso=None, largura_sugerida_mm=None)
+    sugerida = math.ceil(largura_mm * PAREDE_AVISO_MM / max(traco_mm, 1e-6))
+    nivel = 'erro' if traco_mm < PAREDE_ERRO_MM else 'aviso'
+    efeito = 'não sai' if nivel == 'erro' else 'pode sumir no slicer'
+    return dict(nivel=nivel, largura_sugerida_mm=sugerida,
+                aviso=f'traço mais fino do desenho ~{traco_mm:.2f} mm a {largura_mm:g} mm de '
+                      f'largura: {efeito}; aumente LARGURA_MM para ~{sugerida} mm ou engrosse '
+                      'o traço no arquivo')
+
+
+def slots_dos_grupos(grupos, cores, cor_padrao, cor_base, slots, uma_cor=False):
+    """Slot e filamento de cada grupo do desenho: ([dict(slot, cor)], avisos).
+
+    `cores` leva a chave do grupo (cor do arquivo ou nome da camada) ao filamento do
+    catálogo; sem entrada, vale a cor do arquivo (com aviso para passar por
+    `cores.py snap`) ou `cor_padrao`. O slot 1 é a base (`cor_base`); grupo com a mesma
+    cor de outro divide o slot. `uma_cor` põe tudo num slot, com `cor_padrao`. Recusa
+    mais cores que `slots`.
+    """
+    base = cor_base.lower()
+    hex_para_rgb(base)
+    mapa, saida, avisos = {base: 1}, [], []
+    for g in grupos:
+        if uma_cor:
+            cor = cor_padrao
+        elif g['chave'] in cores:
+            cor = cores[g['chave']]
+        elif g.get('cor'):
+            cor = g['cor']
+            avisos.append(f'cor {cor} veio do arquivo: passe por `cores.py snap "{cor}"` e '
+                          f'ponha o filamento em CORES[{g["chave"]!r}]')
+        else:
+            cor = cor_padrao
+        cor = cor.lower()
+        hex_para_rgb(cor)
+        if cor not in mapa:
+            mapa[cor] = len(mapa) + 1
+        saida.append(dict(slot=mapa[cor], cor=cor))
+    if len(mapa) > slots:
+        raise ValueError(f'o desenho com a base pede {len(mapa)} cores e só há {slots} slots: '
+                         'junte cores em CORES (mesmo filamento = mesmo slot) ou use UMA_COR')
+    return saida, avisos
+
+
+def _aneis_do_perfil(perfil, amostras=8):
+    """Laços do perfil como polígonos em mm (sketch), o de fora primeiro."""
+    aneis = []
+    for laco in perfil.profileLoops:
+        curvas = []
+        for pc in laco.profileCurves:
+            ev = pc.geometry.evaluator
+            _, t0, t1 = ev.getParameterExtents()
+            n = 1 if pc.geometryType == adsk.core.Curve3DTypes.Line3DCurveType else amostras
+            _, pts = ev.getPointsAtParameters([t0 + (t1 - t0) * i / n for i in range(n + 1)])
+            curvas.append([(q.x * 10, q.y * 10) for q in pts])
+        anel = encadear(curvas)
+        if laco.isOuter:
+            aneis.insert(0, anel)
+        else:
+            aneis.append(anel)
+    return aneis
+
+
+def _caixa_do_sketch(sk):
+    """(x0, y0, x1, y1) das curvas do sketch, em cm no espaço do sketch."""
+    xs, ys = [], []
+    for c in sk.sketchCurves:
+        bb = c.boundingBox
+        for p in (bb.minPoint, bb.maxPoint):
+            q = sk.modelToSketchSpace(p)
+            xs.append(q.x)
+            ys.append(q.y)
+    if not xs:
+        return None
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def importar_desenho(root, arquivo, plano, largura_mm, uma_cor=False):
+    """Importa o SVG ou DXF do USUÁRIO como sketch em `plano`, na `largura_mm`, centrado.
+
+    Só para arquivo que o usuário entregou e cuja autoria foi triada (logo dele ou
+    licenciado, caso A de limites.md): a skill não gera o desenho. SVG: um sketch por
+    grupo de `grupos_svg` (cor de preenchimento ou camada do Inkscape), cada um importado
+    de uma cópia do arquivo só com as formas do grupo (`svg_do_grupo`), então todos caem
+    no mesmo lugar. DXF: um sketch por layer (`DXF2DImportOptions`), chave = nome da layer.
+    `uma_cor` (ou arquivo sem cor) junta tudo num sketch só. Depois, a mesma escala e o
+    mesmo deslocamento em todos (`Sketch.copy` para um sketch novo): proporção mantida,
+    centro em (0, 0).
+
+    Devolve dict(grupos=[dict(chave, cor, camada, perfis, n_perfis, traco_mm, sketch)],
+    bbox_mm, largura_mm, altura_mm, traco_mm, nivel_traco, aviso_traco,
+    largura_sugerida_mm, avisos, por). `perfis` (ObjectCollection) leva só os perfis
+    cheios (o furo do "o" fica de fora, `perfis_cheios`); a ordem dos grupos é a do
+    arquivo: o de depois pinta por cima (`extrudar_grupos` corta o de baixo).
+    """
+    if not os.path.isfile(arquivo):
+        raise FileNotFoundError(f'arquivo do desenho não encontrado: {arquivo!r}')
+    tipo = os.path.splitext(arquivo)[1].lower()
+    im = adsk.core.Application.get().importManager
+    avisos, sketches = [], []
+    if tipo == '.svg':
+        with open(arquivo, encoding='utf-8') as f:
+            texto = f.read()
+        info = grupos_svg(texto)
+        avisos += info['avisos']
+        por = info['por']
+        grupos = info['grupos']
+        if uma_cor or len(grupos) == 1:
+            cores = [g['cor'] for g in grupos if g['cor']]
+            grupos = [dict(chave=grupos[0]['chave'] if len(grupos) == 1 else SEM_COR,
+                           cor=cores[0] if len(cores) == 1 else None, camada=None,
+                           elementos=sum(g['elementos'] for g in grupos))]
+            fontes = [arquivo]
+            por = 'unico'
+        else:
+            pasta = tempfile.mkdtemp(prefix='generate-bambu-desenho-')
+            fontes = []
+            for i, g in enumerate(grupos):
+                caminho = os.path.join(pasta, f'grupo_{i + 1}.svg')
+                with open(caminho, 'w', encoding='utf-8') as f:
+                    f.write(svg_do_grupo(texto, g['chave']))
+                fontes.append(caminho)
+        try:
+            for i, caminho in enumerate(fontes):
+                sk = root.sketches.add(plano)
+                sk.name = f'desenho_{i + 1}'
+                if not im.importToTarget(im.createSVGImportOptions(caminho), sk):
+                    raise RuntimeError(f'o Fusion recusou o SVG {caminho!r}')
+                sketches.append(sk)
+        finally:
+            if fontes[0] != arquivo:
+                shutil.rmtree(os.path.dirname(fontes[0]), ignore_errors=True)
+    elif tipo == '.dxf':
+        op = im.createDXF2DImportOptions(arquivo, plano)
+        op.isSingleSketchResult = bool(uma_cor)
+        if not im.importToTarget(op, root):
+            raise RuntimeError(f'o Fusion recusou o DXF {arquivo!r}')
+        sketches = [op.results.item(i) for i in range(op.results.count)]
+        grupos = [dict(chave=SEM_COR if uma_cor else sk.name, cor=None, camada=sk.name,
+                       elementos=sk.sketchCurves.count) for sk in sketches]
+        por = 'unico' if uma_cor or len(sketches) == 1 else 'camada'
+    else:
+        raise ValueError(f'arquivo {os.path.basename(arquivo)!r}: importo só .svg ou .dxf')
+
+    caixas = [(sk, _caixa_do_sketch(sk)) for sk in sketches]
+    vazios = [sk.name for sk, cx in caixas if cx is None]
+    if len(vazios) == len(caixas):
+        raise RuntimeError('o arquivo importou sem nenhuma curva: confira se é vetor')
+    x0, y0, _, x1, y1, _ = juntar_caixas((c[0], c[1], 0, c[2], c[3], 0)
+                                         for _, c in caixas if c)
+    fator, altura_mm = escala_desenho((x1 - x0) * 10, (y1 - y0) * 10, largura_mm)
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    m = adsk.core.Matrix3D.create()
+    m.setCell(0, 0, fator)
+    m.setCell(1, 1, fator)
+    m.setCell(2, 2, fator)   # o Fusion só aceita escala uniforme
+    m.setCell(0, 3, -cx * fator)
+    m.setCell(1, 3, -cy * fator)
+    # copia para um sketch novo com a transformação e apaga o importado: no importado,
+    # linha e ponto vêm fixos (isFixed) e ponto em (0, 0) fica preso à origem do sketch,
+    # e o `move` devolve True sem mexer neles (o quadrado do DXF saía torto)
+    escalados = []
+    for sk, cx_sk in caixas:
+        if cx_sk is None:
+            escalados.append(sk)
+            continue
+        curvas = adsk.core.ObjectCollection.create()
+        for c in sk.sketchCurves:
+            curvas.add(c)
+        novo = root.sketches.add(plano)
+        sk.copy(curvas, m, novo)
+        nome = sk.name
+        sk.deleteMe()
+        novo.name = nome
+        escalados.append(novo)
+    sketches = escalados
+    depois = juntar_caixas((c[0], c[1], 0, c[2], c[3], 0)
+                           for c in (_caixa_do_sketch(sk) for sk in sketches) if c)
+    if abs((depois[3] - depois[0]) * 10 - largura_mm) > 0.01 * largura_mm:
+        raise RuntimeError(f'desenho saiu com {(depois[3] - depois[0]) * 10:.2f} mm, não '
+                           f'{largura_mm} mm: alguma curva não escalou')
+
+    saida, todos = [], []
+    for g, sk in zip(grupos, sketches, strict=True):
+        perfis = [sk.profiles.item(i) for i in range(sk.profiles.count)]
+        if not perfis:
+            avisos.append(f'grupo {g["chave"]!r} sem área fechada: ficou de fora')
+            continue
+        cheios = [p for p, ok in zip(perfis, perfis_cheios([_aneis_do_perfil(p)
+                                                            for p in perfis]), strict=True) if ok]
+        dados = []
+        colecao = adsk.core.ObjectCollection.create()
+        for p in cheios:
+            colecao.add(p)
+            curvas = {}
+            for laco in p.profileLoops:
+                for pc in laco.profileCurves:
+                    curvas[pc.sketchEntity.entityToken] = pc.sketchEntity.length * 10
+            dados.append(dict(area=p.areaProperties().area * 100, curvas=curvas))
+        tracos = traco_dos_perfis(dados)
+        todos += tracos
+        saida.append(dict(chave=g['chave'], cor=g['cor'], camada=g['camada'], perfis=colecao,
+                          n_perfis=colecao.count, sketch=sk,
+                          traco_mm=round(min(tracos), 2) if tracos else None))
+    if not saida:
+        raise RuntimeError('nenhum grupo do desenho tem área fechada para extrudar')
+    traco = min(todos) if todos else None
+    nivel = aviso_traco_desenho(traco, largura_mm)
+    meia_a = altura_mm / 2
+    return dict(grupos=saida, por=por, avisos=avisos,
+                bbox_mm=(-largura_mm / 2, -meia_a, largura_mm / 2, meia_a),
+                largura_mm=round(largura_mm, 2), altura_mm=round(altura_mm, 2),
+                traco_mm=round(traco, 2) if traco is not None else None,
+                nivel_traco=nivel['nivel'], aviso_traco=nivel['aviso'],
+                largura_sugerida_mm=nivel['largura_sugerida_mm'])
+
+
+def extrudar_grupos(comp, grupos_perfis, distancia):
+    """Um corpo novo por grupo de perfis, extrudado `distancia` (expressão: 'relevo',
+    '-embutido'); depois, o grupo de baixo é cortado pelos de cima (Combine, mantendo as
+    ferramentas), na ordem do arquivo: forma que o SVG pinta por cima de outra não
+    interfere com ela (a validação 1c cobra). Devolve [[corpos do grupo 1], ...].
+    """
+    op = adsk.fusion.FeatureOperations
+    ext = comp.features.extrudeFeatures
+    corpos = []
+    for perfis in grupos_perfis:
+        ei = ext.createInput(perfis, op.NewBodyFeatureOperation)
+        ei.setDistanceExtent(False, adsk.core.ValueInput.createByString(distancia))
+        corpos.append(list(ext.add(ei).bodies))
+    comb = comp.features.combineFeatures
+    for i in range(len(corpos) - 1):
+        de_cima = [b for grupo in corpos[i + 1:] for b in grupo]
+        novos = []
+        for b in corpos[i]:
+            tocam = [t for t in de_cima if b.boundingBox.intersects(t.boundingBox)]
+            if not tocam:
+                novos.append(b)
+                continue
+            ferramentas = adsk.core.ObjectCollection.create()
+            for t in tocam:
+                ferramentas.add(t)
+            ci = comb.createInput(b, ferramentas)
+            ci.operation = op.CutFeatureOperation
+            ci.isKeepToolBodies = True
+            # com isKeepToolBodies, `bodies` traz também as ferramentas: ficam de fora
+            de_fora = {t.entityToken for t in tocam}
+            novos += [r for r in comb.add(ci).bodies
+                      if r.isValid and r.entityToken not in de_fora]
+        corpos[i] = novos
+    return corpos
+
+
+def embutir_grupos(corpo_base, grupos_perfis, profundidade_camadas=EMBUTIDO_CAMADAS):
+    """`embutir` para vários grupos de cor (desenho importado): cada grupo vira corpo novo
+    descendo `-embutido` do topo de `corpo_base`, os de baixo cortados pelos de cima
+    (`extrudar_grupos`), e a base cortada por todos, mantendo as ferramentas. Mesmas
+    regras e o mesmo erro de `embutir` se algum perfil passar da parte plana do topo.
+    Devolve [[corpos do grupo 1], ...].
+    """
+    comp = corpo_base.parentComponent
+    _parametro_embutido(comp, profundidade_camadas)
+    z_topo = corpo_base.boundingBox.maxPoint.z
+    vol_antes = corpo_base.volume
+    corpos = extrudar_grupos(comp, grupos_perfis, '-embutido')
+    ferramentas = adsk.core.ObjectCollection.create()
+    vol_novo = 0.0
+    for b in (b for grupo in corpos for b in grupo):
+        if abs(b.boundingBox.maxPoint.z - z_topo) > 1e-6:
+            raise RuntimeError('embutido fora do topo da base: ponha o sketch no plano do topo')
+        ferramentas.add(b)
+        vol_novo += b.volume
+    comb = comp.features.combineFeatures
+    ci = comb.createInput(corpo_base, ferramentas)
+    ci.operation = adsk.fusion.FeatureOperations.CutFeatureOperation
+    ci.isKeepToolBodies = True
+    comb.add(ci)
+    cortado = vol_antes - corpo_base.volume
+    if abs(cortado - vol_novo) > 1e-4 * vol_novo + 1e-6:
+        raise RuntimeError(f'embutido de {vol_novo * 1000:.2f} mm³ cortou só {cortado * 1000:.2f}'
+                           f' mm³ de {corpo_base.name}: passa da parte plana do topo (curva do '
+                           'acabamento ou beira); aumente a margem até a borda')
+    return corpos
