@@ -234,6 +234,39 @@ def checar_raio_fundo(mm, raio_interno_mm=0):
     return mm
 
 
+# cor embutida (F1): a segunda cor entra rente à superfície, num rebaixo da base com a
+# mesma forma, em vez de ficar por cima; superfície lisa (o copo apoia, não junta sujeira)
+ESTILOS_COR = ('relevo', 'embutido')
+EMBUTIDO_CAMADAS = 4      # 4 x 0,12 = 0,48 mm
+EMBUTIDO_MIN = 3          # 0,36 mm: menos que isso a cor de baixo aparece
+EMBUTIDO_MAX = 5          # 0,60 mm: mais só aumenta as camadas com duas cores
+
+
+def estilo_embutido(estilo):
+    """True para ESTILO_COR = 'embutido', False para 'relevo'; recusa o resto."""
+    if estilo not in ESTILOS_COR:
+        raise ValueError(f'ESTILO_COR {estilo!r}: use um de {", ".join(ESTILOS_COR)}')
+    return estilo == 'embutido'
+
+
+def profundidade_embutido(camadas=EMBUTIDO_CAMADAS, espessura_mm=None, camada=CAMADA):
+    """Profundidade do embutido em mm: `camadas` inteiras, de EMBUTIDO_MIN a EMBUTIDO_MAX.
+
+    Com `espessura_mm` (a base), confere que sobram PELE_MIN_CAMADAS de piso embaixo.
+    """
+    if isinstance(camadas, bool) or not isinstance(camadas, int):
+        raise ValueError(f'embutido de {camadas!r} camadas: use um número inteiro')
+    if not EMBUTIDO_MIN <= camadas <= EMBUTIDO_MAX:
+        raise ValueError(f'embutido de {camadas} camadas fora de {EMBUTIDO_MIN} a '
+                         f'{EMBUTIDO_MAX} ({EMBUTIDO_MIN * camada:.2f} a '
+                         f'{EMBUTIDO_MAX * camada:.2f} mm)')
+    mm = round(camadas * camada, 4)
+    if espessura_mm is not None and espessura_mm - mm < PELE_MIN_CAMADAS * camada - 1e-6:
+        raise ValueError(f'embutido de {mm} mm deixa menos de {PELE_MIN_CAMADAS} camadas de '
+                         f'piso na base de {espessura_mm} mm')
+    return mm
+
+
 # conferência visual (1d): de onde a câmera olha, nas coordenadas do MODELO (z = altura
 # da peça), e qual eixo aponta para cima na imagem; não depende de o Fusion estar em
 # Y ou Z para cima, ao contrário das vistas com nome do screenshot
@@ -508,6 +541,60 @@ def retangulo_arredondado(sk, centro, meia_c, meia_l, raio=0.0):
             sk.sketchCurves.sketchArcs.addFillet(
                 a, a.endSketchPoint.geometry, b, b.startSketchPoint.geometry, cm(raio))
     return linhas
+
+
+def embutir(corpo_base, perfis, profundidade_camadas=EMBUTIDO_CAMADAS):
+    """Cor embutida rente ao topo de `corpo_base`: rebaixo com a forma de `perfis` e corpo
+    novo da outra cor preenchendo, os dois com `profundidade_camadas` x camada.
+
+    `perfis` (perfil, SketchText ou ObjectCollection) fica num sketch no plano do topo
+    da base, como o do relevo. O corpo novo desce do topo; a base é cortada por ele
+    (Combine, mantendo a ferramenta): encostam face a face, sem sobrepor, e a validação
+    1c não acusa interferência. A altura é o User Parameter `embutido` (`N * camada`),
+    criado aqui na primeira chamada. Chame DEPOIS de `acabamento_topo`, e com o perfil
+    fora da curva do fillet: se o embutido passar da parte plana do topo, o volume
+    cortado fica menor que o do corpo novo e o kit para com erro.
+
+    Devolve a ExtrudeFeature do corpo novo: nomeie e colora `feature.bodies` (uma
+    letra por corpo), como no relevo.
+    """
+    mm = profundidade_embutido(profundidade_camadas)
+    comp = corpo_base.parentComponent
+    des = adsk.fusion.Design.cast(comp.parentDesign)
+    up = des.userParameters
+    expr = f'{profundidade_camadas} * camada' if up.itemByName('camada') else f'{mm} mm'
+    par = up.itemByName('embutido')
+    if par is None:
+        up.add('embutido', adsk.core.ValueInput.createByString(expr), 'mm', 'cor embutida')
+    elif abs(par.value * 10 - mm) > 1e-6:
+        raise ValueError(f'parâmetro embutido já vale {par.value * 10:.2f} mm, não {mm} mm')
+    z_topo = corpo_base.boundingBox.maxPoint.z
+    vol_antes = corpo_base.volume
+    op = adsk.fusion.FeatureOperations
+    ext = comp.features.extrudeFeatures
+    ei = ext.createInput(perfis, op.NewBodyFeatureOperation)
+    ei.setDistanceExtent(False, adsk.core.ValueInput.createByString('-embutido'))
+    novo = ext.add(ei)
+    ferramentas = adsk.core.ObjectCollection.create()
+    vol_novo = 0.0
+    for b in novo.bodies:
+        if abs(b.boundingBox.maxPoint.z - z_topo) > 1e-6:
+            raise RuntimeError(f'embutido com topo em z = {b.boundingBox.maxPoint.z * 10:.3f} mm'
+                               f', fora do topo da base ({z_topo * 10:.3f} mm): ponha o sketch '
+                               'no plano do topo')
+        ferramentas.add(b)
+        vol_novo += b.volume
+    comb = comp.features.combineFeatures
+    ci = comb.createInput(corpo_base, ferramentas)
+    ci.operation = op.CutFeatureOperation
+    ci.isKeepToolBodies = True
+    comb.add(ci)
+    cortado = vol_antes - corpo_base.volume
+    if abs(cortado - vol_novo) > 1e-4 * vol_novo + 1e-6:
+        raise RuntimeError(f'embutido de {vol_novo * 1000:.2f} mm³ cortou só {cortado * 1000:.2f}'
+                           f' mm³ de {corpo_base.name}: passa da parte plana do topo (curva do '
+                           'acabamento ou beira); aumente a margem até a borda')
+    return novo
 
 
 def texto_que_cabe(sk, texto, area, fonte, prop_max=PROP_TEXTO):

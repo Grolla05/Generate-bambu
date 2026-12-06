@@ -35,6 +35,8 @@ COR_TEXTO = '#222222'
 CHANFRO_BASE = 0.5     # aresta de baixo, contra o pé de elefante; 0 desliga
 ACABAMENTO_TOPO = 'fillet'  # aresta de cima: 'fillet', 'chanfro' ou 'nenhum'
 ACABAMENTO_MM = 0.8    # menor que RECUO: a moldura não fica sobre a curva
+ESTILO_COR = 'relevo'  # 'relevo' (moldura e texto por cima) ou 'embutido' (rentes, liso)
+EMBUTIDO_CAMADAS = 4   # 4 x 0,12 = 0,48 mm de cor embutida (3 a 5)
 # ----------------------------------------------------------------------------
 
 HELPERS = r'<pasta da skill>/helpers'   # o agente troca pela pasta real da skill
@@ -103,7 +105,10 @@ def run(context):
     retangulo_arredondado(sk2, fora_l, fora_a, r_fora)
     retangulo_arredondado(sk2, fora_l - MOLDURA, fora_a - MOLDURA, max(r_fora - MOLDURA, 0))
     anel = kit.perfil_por_area(sk2, maior=False)
-    moldura = ext.addSimple(anel, VI.createByString('relevo'), NB).bodies.item(0)
+    if kit.estilo_embutido(ESTILO_COR):
+        moldura = kit.embutir(placa, anel, EMBUTIDO_CAMADAS).bodies.item(0)
+    else:
+        moldura = ext.addSimple(anel, VI.createByString('relevo'), NB).bodies.item(0)
     moldura.name = 'slot2_moldura'
     kit.colorir(moldura, COR_MOLDURA)
 
@@ -117,7 +122,10 @@ def run(context):
     if alt < TEXTO_MIN_MM:
         raise RuntimeError(f'texto a {alt:.1f} mm fica abaixo de {TEXTO_MIN_MM} mm: '
                            'encurte o texto ou aumente LARGURA (ALTURA, se tiver mais linhas)')
-    letras = ext.addSimple(texto['texto'], VI.createByString('relevo'), NB)
+    if kit.estilo_embutido(ESTILO_COR):
+        letras = kit.embutir(placa, texto['texto'], EMBUTIDO_CAMADAS)
+    else:
+        letras = ext.addSimple(texto['texto'], VI.createByString('relevo'), NB)
     for i in range(letras.bodies.count):
         b = letras.bodies.item(i)
         b.name = f'slot{slot_texto}_texto_{i + 1}'
@@ -130,5 +138,7 @@ def run(context):
                           bbox_texto_mm=texto['bbox_mm'], folga_texto_mm=texto['folga_mm'],
                           traco_texto_mm=texto['traco_mm'], aviso_texto=texto['aviso'],
                           total_mm=[LARGURA, ALTURA,
-                                    round((BASE_CAMADAS + RELEVO_CAMADAS) * CAMADA, 2)],
+                                    round((BASE_CAMADAS + (ESTILO_COR == 'relevo')
+                                           * RELEVO_CAMADAS) * CAMADA, 2)],
+                          estilo_cor=ESTILO_COR,
                           slots=slots), ensure_ascii=False))

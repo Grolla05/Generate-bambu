@@ -224,6 +224,32 @@ def test_acabamento_padrao_cabe_na_margem(arquivo):
             fusion_kit.checar_acabamento(modo, mm, margem, espessura)
 
 
+# modelos planos com segunda cor: escolhem relevo ou cor embutida rente (#56)
+COM_ESTILO_COR = {"chaveiro.py", "chaveiro_contorno.py", "placa_texto.py", "porta_copo.py",
+                  "tag_nome.py", "plaquinha_mesa.py"}
+
+
+@pytest.mark.parametrize("arquivo", ARQUIVOS, ids=lambda a: a.name)
+def test_modelo_com_estilo_cor_chama_embutir(arquivo):
+    import fusion_kit
+
+    codigo = _codigo(arquivo)
+    estilo = re.search(r"^ESTILO_COR = '(\w+)'", codigo, re.MULTILINE)
+    if arquivo.name not in COM_ESTILO_COR and not estilo:
+        pytest.skip("sem segunda cor plana")
+    assert estilo, "parâmetro ESTILO_COR no bloco do topo"
+    padrao = "embutido" if arquivo.name == "porta_copo.py" else "relevo"
+    assert estilo.group(1) == padrao, "porta-copo liso por padrão (#57); o resto, relevo"
+    camadas = re.search(r"^EMBUTIDO_CAMADAS = (\d+)", codigo, re.MULTILINE)
+    assert camadas, "parâmetro EMBUTIDO_CAMADAS"
+    fusion_kit.profundidade_embutido(int(camadas.group(1)))
+    assert "kit.estilo_embutido(ESTILO_COR)" in codigo
+    run = _funcao(codigo, "run")
+    assert "kit.embutir(" in run
+    # o fillet do topo vem antes: o embutido não pode cair em cima da curva
+    assert "kit.embutir(" in run.split("kit.acabamento_topo(", 1)[1]
+
+
 @pytest.mark.parametrize("arquivo", ARQUIVOS, ids=lambda a: a.name)
 def test_modelo_com_texto_devolve_traco_e_aviso(arquivo):
     codigo = _codigo(arquivo)

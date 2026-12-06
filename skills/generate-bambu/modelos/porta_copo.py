@@ -1,10 +1,11 @@
-"""Porta-copo redondo: disco com borda e texto em relevo, duas cores.
+"""Porta-copo redondo: disco com borda em relevo e texto embutido, duas cores.
 
 slot1 = disco, slot2 = borda + texto (mesma cor, mesmo slot).
-O copo apoia só no anel: a borda tem BORDA_CAMADAS e o texto, menos
-(TEXTO_CAMADAS), com pelo menos FOLGA_COPO_CAMADAS de diferença. Assim a
-condensação não fica presa entre as letras, o copo não balança e o relevo não
-gasta. Texto embutido rente (#56) vira o padrão quando entrar.
+O copo apoia só no anel. Por padrão (ESTILO_COR = 'embutido') o texto entra rente
+ao disco, EMBUTIDO_CAMADAS de fundo: superfície lisa, a condensação não fica presa
+entre as letras e o texto não gasta. Com 'relevo', o texto fica por cima, mas abaixo
+da borda: a borda tem BORDA_CAMADAS e o texto, menos (TEXTO_CAMADAS), com pelo
+menos FOLGA_COPO_CAMADAS de diferença.
 Mude só o bloco de parâmetros e rode o arquivo inteiro com fusion_mcp_execute
 (featureType "script"), com HELPERS apontando para a pasta helpers/ da skill.
 Chanfro na aresta de baixo contra empenamento. O texto encolhe até caber no
@@ -35,6 +36,8 @@ TEXTO_CAMADAS = 7      # 7 x 0,12 = 0,84 mm, abaixo da borda
 CHANFRO_BASE = 0.6     # aresta de baixo, contra o pé de elefante; 0 desliga
 ACABAMENTO_TOPO = 'fillet'  # aresta de cima: 'fillet', 'chanfro' ou 'nenhum'
 ACABAMENTO_MM = 0.6    # menor que RECUO: a borda não fica sobre a curva
+ESTILO_COR = 'embutido'  # texto 'embutido' (rente ao disco, liso) ou 'relevo' (por cima)
+EMBUTIDO_CAMADAS = 4   # 4 x 0,12 = 0,48 mm de texto embutido (3 a 5)
 FONTE = 'Arial Black'
 TEXTO_MIN_MM = 6.0
 TEXTO_PROP_MAX = 0.6     # letra <= 60% da altura livre
@@ -71,7 +74,8 @@ def carregar_kit():
 
 
 def run(context):
-    if (TEXTO or TEXTO_ARCO) and BORDA_CAMADAS - TEXTO_CAMADAS < FOLGA_COPO_CAMADAS:
+    if (ESTILO_COR == 'relevo' and (TEXTO or TEXTO_ARCO)
+            and BORDA_CAMADAS - TEXTO_CAMADAS < FOLGA_COPO_CAMADAS):
         raise RuntimeError(f'borda com {BORDA_CAMADAS} camadas e texto com {TEXTO_CAMADAS}: o copo '
                            f'encosta nas letras; deixe a borda {FOLGA_COPO_CAMADAS} camadas acima')
     kit = carregar_kit()
@@ -120,7 +124,10 @@ def run(context):
         if arco['altura_mm'] < TEXTO_MIN_MM:
             raise RuntimeError(f"texto em arco a {arco['altura_mm']:.1f} mm fica abaixo de "
                                f'{TEXTO_MIN_MM} mm: encurte TEXTO_ARCO ou aumente ARCO_FAIXA')
-        letras = ext.addSimple(arco['texto'], VI.createByString('texto'), NB)
+        if kit.estilo_embutido(ESTILO_COR):
+            letras = kit.embutir(disco, arco['texto'], EMBUTIDO_CAMADAS)
+        else:
+            letras = ext.addSimple(arco['texto'], VI.createByString('texto'), NB)
         for i in range(letras.bodies.count):
             b = letras.bodies.item(i)
             b.name = f'slot2_arco_{i + 1}'
@@ -138,7 +145,10 @@ def run(context):
         if alt < TEXTO_MIN_MM:
             raise RuntimeError(f'texto a {alt:.1f} mm fica abaixo de {TEXTO_MIN_MM} mm: '
                                'encurte o texto ou aumente DIAMETRO')
-        letras = ext.addSimple(texto['texto'], VI.createByString('texto'), NB)
+        if kit.estilo_embutido(ESTILO_COR):
+            letras = kit.embutir(disco, texto['texto'], EMBUTIDO_CAMADAS)
+        else:
+            letras = ext.addSimple(texto['texto'], VI.createByString('texto'), NB)
         for i in range(letras.bodies.count):
             b = letras.bodies.item(i)
             b.name = f'slot2_texto_{i + 1}'
@@ -158,5 +168,7 @@ def run(context):
                                     round((BASE_CAMADAS + BORDA_CAMADAS) * CAMADA, 2)],
                           apoio_copo='anel',
                           borda_acima_do_texto_mm=round(
-                              (BORDA_CAMADAS - TEXTO_CAMADAS) * CAMADA, 2),
+                              (BORDA_CAMADAS - (ESTILO_COR == 'relevo') * TEXTO_CAMADAS)
+                              * CAMADA, 2),
+                          estilo_cor=ESTILO_COR,
                           slots={1: COR_BASE, 2: COR_RELEVO}), ensure_ascii=False))

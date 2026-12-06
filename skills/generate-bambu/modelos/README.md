@@ -25,7 +25,7 @@ na primeira vez que usar uma delas, rode, valide e confira as vistas antes de mo
 |---|---|---|---|---|
 | `chaveiro.py` | placa com furo e nome em relevo, 60 × 30 mm | 1 placa, 2 nome | `NOME`, `LARGURA`, `ALTURA`, `FURO` | nome encolhe até caber ao lado do furo; para abaixo de 6 mm |
 | `chaveiro_contorno.py` | base que segue o contorno do nome (offset 2,5 mm) e argola na ponta | 1 base, 2 nome | `NOME`, `LARGURA_MAX`, `ALTURA_MAX`, `OFFSET` | miolo das letras vira base; canto arredondado antes do offset (sem espinho) e fresta fechada; ponte sob o nome e argola tangente à 1ª letra: base num pedaço só |
-| `porta_copo.py` | disco Ø90 com borda e texto em relevo | 1 disco, 2 borda + texto | `DIAMETRO`, `TEXTO`, `BORDA_CAMADAS`, `TEXTO_CAMADAS` | copo apoia só no anel: borda 3 camadas acima do texto; chanfro antes do relevo |
+| `porta_copo.py` | disco Ø90 com borda em relevo e texto embutido rente | 1 disco, 2 borda + texto | `DIAMETRO`, `TEXTO`, `ESTILO_COR`, `BORDA_CAMADAS`, `TEXTO_CAMADAS` | copo apoia só no anel, sobre disco liso (texto embutido); em `'relevo'`, borda 3 camadas acima do texto; chanfro antes do relevo |
 | `placa_texto.py` | letreiro 150 × 50 mm com moldura | 1 placa, 2 moldura, 3 texto se a cor for outra | `TEXTO`, `LARGURA`, `ALTURA`, `COR_TEXTO` | texto que transborda a caixa do `setAsMultiLine`; slot do texto segue a cor |
 | `vaso.py` | vaso de revolução, 80 mm, com pé recuado, boca arredondada e dreno opcional | 1 vaso | `ALTURA_CAMADAS`, `RAIO_BASE`, `RAIO_TOPO`, `PAREDE`, `PE_CAMADAS`, `PE_RECUO`, `DRENO_MM` | Y do sketch é −Z no plano XZ; recusa qualquer trecho do perfil acima de 45° (degrau do pé a 45°); canto piso/parede em arco encolhe até caber |
 | `caixa_tampa.py` | caixa 80 × 60 × 40 mm e tampa de encaixe, cantos arredondados | 1 caixa e tampa; 2 tampa se `COR_TAMPA` for outra | `COMPRIMENTO`, `LARGURA`, `ALTURA_CAMADAS`, `FOLGA`, `COR_TAMPA`, `RAIO_CANTO`, `RAIO_FUNDO` | aba da tampa por dentro da parede menos a `folga`, com o raio de dentro menos a `folga` (folga igual no canto); fillet vertical antes do shell e recusa raio até a parede; duas cores lado a lado avisam ~67 camadas com troca |
@@ -73,6 +73,21 @@ na primeira vez que usar uma delas, rode, valide e confira as vistas antes de mo
   recusa raio até a parede (o de dentro sairia vivo); `kit.checar_raio_fundo()` recusa
   fundo maior que o canto de dentro. Peça que encaixa por dentro (aba da tampa) usa
   `kit.retangulo_arredondado()` com o raio de dentro menos a `folga`.
+- Segunda cor **por cima ou rente**: os modelos planos com segunda cor (`chaveiro.py`,
+  `chaveiro_contorno.py`, `placa_texto.py`, `porta_copo.py`, `tag_nome.py`,
+  `plaquinha_mesa.py`) têm `ESTILO_COR = 'relevo' | 'embutido'` e `EMBUTIDO_CAMADAS`
+  (3 a 5, padrão 4 = 0,48 mm). `'embutido'` chama `kit.embutir(base, perfil,
+  EMBUTIDO_CAMADAS)` no lugar do `addSimple` do relevo: rebaixo na base com a forma do
+  perfil e corpo da outra cor preenchendo, rente ao topo. Superfície lisa, que não junta
+  sujeira e não gasta; a peça fica com a altura só da base. Vem **depois** do
+  `acabamento_topo`, com a mesma margem até a beira: perfil que passa da parte plana do
+  topo (curva do fillet) faz o kit parar com erro. O `porta_copo.py` sai `'embutido'` por
+  padrão (o copo apoia no anel, sobre disco liso; a borda continua em relevo); os outros,
+  `'relevo'`. Na `placa_texto.py` a moldura também entra embutida. Custo: as
+  `EMBUTIDO_CAMADAS` do topo têm as duas cores (troca por região em cada uma), enquanto o
+  relevo troca de cor uma vez só, acima da base; a validação 1c mostra as
+  `trocas_estimadas` e isso vai na mensagem do 1e. Gravado (rebaixo sem segunda cor) não
+  entrou.
 - Medidas em **mm** no bloco de parâmetros; o script converte para centímetro.
 - Altura nunca entra solta: é `*_CAMADAS`, multiplicada por 0,12 mm.
 - Uma cor por slot. Mudar a cor de um elemento para outra já usada move o corpo de

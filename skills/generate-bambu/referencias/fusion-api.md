@@ -94,6 +94,29 @@ Gravado (rebaixo) na mesma cor: `CutFeatureOperation` com distância negativa.
 Gravado com outra cor no fundo: corte na base **e** corpo novo da outra cor
 preenchendo o rebaixo — dois corpos encostados, sem sobrepor.
 
+**Cor embutida rente (inlay):** a segunda cor no rebaixo, com o topo na mesma altura da
+base. Superfície lisa: não junta sujeira, não gasta, o copo apoia. `kit.embutir()` faz
+numa linha, com o sketch no plano do topo da base (o mesmo do relevo):
+
+```python
+sk2 = root.sketches.add(kit.plano_em(root, 'base'))
+texto = kit.texto_que_cabe(sk2, 'Felipe', area, 'Arial Black')
+letras = kit.embutir(b1, texto['texto'], 4)     # 4 x camada = 0,48 mm, de 3 a 5
+for i in range(letras.bodies.count):
+    letras.bodies.item(i).name = f'slot2_texto_{i+1}'
+```
+
+Por dentro: extrusão `NewBody` do perfil para baixo, `-embutido` (User Parameter
+`N * camada`, criado na primeira chamada), e `combineFeatures` em `Cut` da base com
+esses corpos, `isKeepToolBodies = True`. Os dois encostam face a face, sem sobrepor: a
+validação 1c dá `interferencias: []`. Ordem: depois de `chanfro_base` e de
+`acabamento_topo`; o kit compara o volume cortado da base com o do corpo novo e para com
+erro se o perfil passar da parte plana do topo (em cima da curva do fillet). Devolve a
+`ExtrudeFeature`: nomeie e colora `feature.bodies`, como no relevo. Profundidade de 3 a 5
+camadas (`kit.profundidade_embutido()` recusa o resto e piso de menos de 5 camadas). As
+camadas do embutido têm duas cores, com troca por região em cada uma; o relevo troca uma
+vez só, acima da base.
+
 ---
 
 ## Texto
