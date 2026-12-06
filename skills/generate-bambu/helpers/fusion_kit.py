@@ -36,7 +36,45 @@ TRACO_FONTE = {
     'Tahoma': 0.10,
     'Arial': 0.09,
     'Calibri': 0.08,
+    # medidas no Fusion 2707 (Windows 11), 06/12/2026: 60% do traço médio
+    # (2 × área / perímetro de 'HAMBURGEFONTS'), a mesma escala por baixo de Arial
+    # Black e Impact. A altura do Fusion é a da maiúscula: o traço real é maior.
+    'Segoe UI Black': 0.15,
+    'Comic Sans MS Bold': 0.12,   # ' Bold' no fim liga o negrito (textStyle)
+    'Comic Sans MS': 0.08,
+    'Franklin Gothic Medium': 0.09,
+    'Segoe Print': 0.07,
+    'Stencil': 0.11,                         # vem com o Office, não com o Windows
+    'Gill Sans Ultra Bold Condensed': 0.16,  # idem
 }
+# fonte por uso: todas testadas no Fusion, traço >= 0,8 mm a partir de 8 mm de letra
+FONTES_ESTILO = {
+    'padrao': 'Arial Black',
+    'pesada': 'Segoe UI Black',
+    'arredondada': 'Comic Sans MS Bold',   # lembrancinha, convite, criança
+    'condensada': 'Impact',                # nome longo: ~60% da largura da Arial Black
+    'stencil': 'Stencil',                  # do Office; sem ele, o Fusion recusa o nome
+}
+# o contorno da letra se sobrepõe a si mesmo e a extrusão falha (ASM_INCONS_REL)
+FONTES_RECUSADAS = ('Bahnschrift',)
+ESPACAMENTO_MIN = -10.0   # characterSpacing do Fusion, em %: 10 abre ~0,08 × altura por vão
+ESPACAMENTO_MAX = 50.0    # mais que isso solta as letras e o nome deixa de ser palavra
+CONTRASTE_MIN = 3.0  # razão de contraste WCAG (texto grande, 1.4.3/1.4.11): abaixo, some
+# Bambu PLA Basic, cópia de `CATALOGO_PADRAO` de scripts/cores.py (o kit roda no
+# Fusion e não importa scripts/); o teste cobra que as duas listas são iguais
+CORES_CATALOGO = (
+    ('Jade White', '#FFFFFF'), ('Black', '#000000'), ('Light Gray', '#D1D3D5'),
+    ('Gray', '#8E9089'), ('Silver', '#A6A9AA'), ('Red', '#C12E1F'), ('Orange', '#FF6A13'),
+    ('Yellow', '#F4EE2A'), ('Sunflower Yellow', '#FEC600'), ('Bambu Green', '#00AE42'),
+    ('Mistletoe Green', '#3F8E43'), ('Cyan', '#0086D6'), ('Blue', '#0A2989'),
+    ('Purple', '#5E43B7'), ('Magenta', '#EC008C'), ('Pink', '#F55A74'), ('Brown', '#9D432C'),
+    ('Beige', '#F7E6DE'), ('Gold', '#E4BD68'),
+)
+# contorno (outline) do texto: base escura deslocada para fora do perfil das letras,
+# por baixo delas; 0 desliga
+CONTORNO_MM = 1.0
+CONTORNO_MIN = 0.8   # abaixo de 0,8 mm o slicer some com a linha (PAREDE_AVISO_MM)
+CONTORNO_MAX = 1.2   # acima disso vira borda grossa e engole a letra pequena
 PROP_TEXTO = 0.6     # altura nominal da letra <= 60% da altura livre: sempre sobra respiro
 ARCO_MAX = 140.0     # texto em arco ocupa no máximo 140° do círculo: mais que isso deita a letra
 APARENCIA_BASE = ('Fusion Appearance Library', 'Paint - Enamel Glossy (Yellow)')
@@ -151,6 +189,81 @@ def aviso_traco(fonte, altura_mm):
     efeito = 'não sai' if traco < PAREDE_ERRO_MM else 'pode sumir no slicer'
     return (f'{fonte} a {altura_mm:.1f} mm tem traço de ~{traco:.2f} mm{fora}: {efeito}; '
             'aumente o texto ou use fonte mais grossa (Arial Black)')
+
+
+def fonte_e_estilo(fonte):
+    """('Comic Sans MS', True) para 'Comic Sans MS Bold': nome que o Fusion aceita e negrito.
+
+    Recusa as fontes de FONTES_RECUSADAS, que o Fusion desenha mas não extruda.
+    """
+    if fonte.startswith(FONTES_RECUSADAS):
+        raise ValueError(f'fonte {fonte!r}: o contorno das letras se sobrepõe e a extrusão '
+                         f'falha no Fusion; use uma de FONTES_ESTILO ({FONTES_ESTILO["padrao"]})')
+    if fonte.endswith(' Bold'):
+        return fonte[:-len(' Bold')], True
+    return fonte, False
+
+
+def checar_espacamento(pct):
+    """Espaçamento entre letras em % (characterSpacing): de ESPACAMENTO_MIN a ESPACAMENTO_MAX."""
+    if not ESPACAMENTO_MIN <= pct <= ESPACAMENTO_MAX:
+        raise ValueError(f'espaçamento de {pct}% fora de {ESPACAMENTO_MIN:g} a '
+                         f'{ESPACAMENTO_MAX:g}%')
+    return pct
+
+
+def luminancia(hexcor):
+    """Luminância relativa do WCAG 2.x (0 = preto, 1 = branco) de '#rrggbb'."""
+    def linear(c):
+        c /= 255
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+    r, g, b = (linear(c) for c in hex_para_rgb(hexcor))
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def contraste(cor1, cor2):
+    """Razão de contraste do WCAG entre duas cores: 1 (iguais) a 21 (preto e branco)."""
+    clara, escura = sorted((luminancia(cor1), luminancia(cor2)), reverse=True)
+    return (clara + 0.05) / (escura + 0.05)
+
+
+def _pares_de_cor(catalogo):
+    """(nome, hex) de cada filamento: aceita pares ou os dicts de cores.json."""
+    for item in catalogo:
+        yield (item['nome'], item['cor']) if isinstance(item, dict) else tuple(item)
+
+
+def cor_de_mais_contraste(cor_apoio, catalogo=CORES_CATALOGO):
+    """(nome, hex, razão) do filamento do catálogo que mais contrasta com `cor_apoio`."""
+    pares = list(_pares_de_cor(catalogo))
+    if not pares:
+        raise ValueError('catálogo de cores vazio')
+    nome, cor = max(pares, key=lambda p: contraste(p[1], cor_apoio))
+    return nome, cor, contraste(cor, cor_apoio)
+
+
+def aviso_contraste(cor_texto, cor_apoio, catalogo=CORES_CATALOGO, minimo=CONTRASTE_MIN):
+    """Texto do aviso quando o texto quase não se lê sobre a cor onde apoia, ou None.
+
+    Abaixo de `minimo` (3:1, o do WCAG para texto grande) sugere o filamento do
+    catálogo de maior contraste com o apoio, ou o contorno escuro (CONTORNO_MM),
+    que resolve sem trocar a paleta. Amarelo sobre branco dá ~1,2:1.
+    """
+    razao = contraste(cor_texto, cor_apoio)
+    if razao >= minimo:
+        return None
+    nome, cor, melhor = cor_de_mais_contraste(cor_apoio, catalogo)
+    return (f'texto {cor_texto.lower()} sobre {cor_apoio.lower()}: contraste {razao:.1f}:1, '
+            f'abaixo de {minimo:g}:1, quase não se lê; use {nome} {cor} no texto '
+            f'({melhor:.1f}:1) ou ligue o contorno (CONTORNO_MM) em cor escura')
+
+
+def checar_contorno(mm):
+    """Contorno do texto em mm: 0 desliga; senão de CONTORNO_MIN a CONTORNO_MAX."""
+    if mm and not CONTORNO_MIN <= mm <= CONTORNO_MAX:
+        raise ValueError(f'contorno de {mm} mm fora de {CONTORNO_MIN} a {CONTORNO_MAX} mm '
+                         '(0 desliga)')
+    return mm
 
 
 def nome_da_cor(hexcor):
@@ -472,6 +585,26 @@ def acabamento_topo(body, modo=ACABAMENTO_TOPO, mm=ACABAMENTO_MM, margem_mm=None
     return feats.chamferFeatures.add(ci)
 
 
+def chanfro_arestas(body, arestas, mm):
+    """Chanfro de 45° (`mm` nas duas faces) só nas `arestas` dadas de `body`.
+
+    Para o que `chanfro_base` e `acabamento_topo` não escolhem sozinhos: a entrada
+    da aba de uma tampa (só o contorno de fora da ponta). `arestas` é lista ou
+    ObjectCollection. `mm = 0` ou nenhuma aresta não fazem nada. Devolve a feature
+    (ou None).
+    """
+    colecao = adsk.core.ObjectCollection.create()
+    for ed in arestas:
+        colecao.add(ed)
+    if not mm or colecao.count == 0:
+        return None
+    feats = body.parentComponent.features.chamferFeatures
+    ci = feats.createInput2()
+    ci.chamferEdgeSets.addEqualDistanceChamferEdgeSet(
+        colecao, adsk.core.ValueInput.createByString(f'{mm} mm'), True)
+    return feats.add(ci)
+
+
 def _fillet(body, arestas, mm):
     feats = body.parentComponent.features.filletFeatures
     fi = feats.createInput()
@@ -597,7 +730,17 @@ def embutir(corpo_base, perfis, profundidade_camadas=EMBUTIDO_CAMADAS):
     return novo
 
 
-def texto_que_cabe(sk, texto, area, fonte, prop_max=PROP_TEXTO):
+def _fonte_no_input(ti, fonte, espacamento=0.0):
+    """Fonte, negrito (' Bold' no fim do nome) e espaçamento em % no SketchTextInput."""
+    nome, negrito = fonte_e_estilo(fonte)
+    ti.fontName = nome
+    if negrito:
+        ti.textStyle = adsk.fusion.TextStyles.TextStyleBold
+    if espacamento:
+        ti.definition.characterSpacing = checar_espacamento(espacamento)
+
+
+def texto_que_cabe(sk, texto, area, fonte, prop_max=PROP_TEXTO, espacamento=0.0):
     """Texto dentro de `area` = (x0, y0, x1, y1) em mm, centrado pela forma real.
 
     Começa com a letra em `prop_max` da altura livre e encolhe até a bounding box
@@ -609,6 +752,11 @@ def texto_que_cabe(sk, texto, area, fonte, prop_max=PROP_TEXTO):
     partindo de `prop_max` da altura livre dividida pelas linhas. A caixa do
     `setAsMultiLine` é larga para o Fusion não quebrar sozinho no espaço, e não
     limita nada; tudo é medido na bounding box.
+
+    `fonte` aceita ' Bold' no fim ('Comic Sans MS Bold', ver FONTES_ESTILO) e
+    `espacamento` abre (ou fecha, negativo) o espaço entre as letras, em % do
+    characterSpacing do Fusion: nome curto em letra grande fica melhor com 5 a 15.
+    O texto mais largo encolhe junto, porque a medida é a da bounding box.
 
     Devolve dict(texto, altura_mm, bbox_mm, folga_mm, traco_mm, aviso): `altura_mm`
     é a altura nominal da fonte; `folga_mm` é a menor sobra até a borda da área
@@ -632,7 +780,7 @@ def texto_que_cabe(sk, texto, area, fonte, prop_max=PROP_TEXTO):
                           P(cm(cx + dx + meia_l), cm(cy + dy + meia_a), 0),
                           adsk.core.HorizontalAlignments.CenterHorizontalAlignment,
                           adsk.core.VerticalAlignments.MiddleVerticalAlignment, 0)
-        ti.fontName = fonte
+        _fonte_no_input(ti, fonte, espacamento)
         st = sk.sketchTexts.add(ti)
         bb = st.boundingBox
         return st, (bb.minPoint.x * 10, bb.minPoint.y * 10, bb.maxPoint.x * 10, bb.maxPoint.y * 10)
@@ -793,6 +941,87 @@ def contorno_offset(root, perfis, offset_mm, raio_canto=0.0):
     for corpo in corpos:
         root.features.removeFeatures.add(corpo)
     return sk, pontos
+
+
+def _faces_de_fora(corpo):
+    """Faces laterais do contorno de fora de um corpo extrudado (sem as do miolo)."""
+    z0 = corpo.boundingBox.minPoint.z
+    fundo = next(f for f in corpo.faces
+                 if f.geometry.surfaceType == adsk.core.SurfaceTypes.PlaneSurfaceType
+                 and abs(f.boundingBox.maxPoint.z - z0) < 1e-6)
+    faces, vistas = [], set()
+    for ed in next(lp for lp in fundo.loops if lp.isOuter).edges:
+        for f in ed.faces:
+            if f != fundo and f.tempId not in vistas:
+                vistas.add(f.tempId)
+                faces.append(f)
+    return faces
+
+
+def contorno_texto(root, texto, area, fonte, z, altura, mm=CONTORNO_MM, prop_max=PROP_TEXTO,
+                   espacamento=0.0):
+    """Contorno (outline) do texto: corpos novos com o perfil das letras deslocado `mm`
+    para fora, de `z` a `z + altura` (expressões de User Parameter, 'base', 'contorno').
+
+    Texto claro em base clara some; o contorno escuro por baixo das letras resolve sem
+    trocar a paleta. O mesmo texto (`texto`, `area`, `fonte`, `prop_max`, `espacamento`
+    iguais aos de `texto_que_cabe()`) é extrudado de `z` a `z + altura`, e as faces do
+    contorno de fora de cada letra andam `mm` para fora (`offsetFacesFeatures`); as
+    letras vizinhas, que passam a se sobrepor, viram um corpo só. O texto de verdade
+    vai num plano em `z + altura` e fica inteiro apoiado no contorno. O miolo do o, do
+    a e do e não encolhe: fica com a cor da base, como sem contorno.
+
+    Pelo sólido, e não pelo offset de sketch (`contorno_offset()`): no sketch, letra de
+    spline vizinha de outra (o m de 'Bem-vindo' em Arial Black a 16 mm) fica sem perfil,
+    calada. Letra cujo offset falha mesmo assim tenta com 0,1 mm a menos, até
+    CONTORNO_MIN; abaixo disso, para com erro.
+
+    Devolve dict(corpos, mm, aviso): os corpos (palavras longe uma da outra ficam
+    separadas), o menor contorno que saiu e o aviso quando ele saiu mais fino que o
+    pedido (None se não). `mm = 0` não cria nada (corpos = []).
+    """
+    if not checar_contorno(mm):
+        return dict(corpos=[], mm=0, aviso=None)
+    VI = adsk.core.ValueInput
+    feats = root.features
+    antes = {b.entityToken for b in root.bRepBodies}
+    sk = root.sketches.add(root.xYConstructionPlane)
+    guia = texto_que_cabe(sk, texto, area, fonte, prop_max, espacamento)
+    ei = feats.extrudeFeatures.createInput(
+        guia['texto'], adsk.fusion.FeatureOperations.NewBodyFeatureOperation)
+    ei.setOneSideExtent(adsk.fusion.DistanceExtentDefinition.create(VI.createByString(altura)),
+                        adsk.fusion.ExtentDirections.PositiveExtentDirection)
+    ei.startExtent = adsk.fusion.OffsetStartDefinition.create(VI.createByString(z))
+    letras = list(feats.extrudeFeatures.add(ei).bodies)
+    sk.isVisible = False
+    menor = mm
+    for corpo in letras:
+        faces, tentado, falha = _faces_de_fora(corpo), mm, None
+        while tentado >= CONTORNO_MIN - 1e-9:
+            try:
+                feats.offsetFacesFeatures.add(feats.offsetFacesFeatures.createInput(
+                    faces, VI.createByString(f'{tentado} mm')))
+                break
+            except RuntimeError as erro:     # 'OffsetFaces / Compute Failed'
+                falha = str(erro)
+                tentado = round(tentado - 0.1, 2)
+        else:
+            raise RuntimeError(f'contorno do texto falhou de {mm} a {CONTORNO_MIN} mm '
+                               f'({falha}): troque a fonte (Arial Black) ou desligue '
+                               'CONTORNO_MM')
+        menor = min(menor, tentado)
+    if len(letras) > 1:
+        ferramentas = adsk.core.ObjectCollection.create()
+        for corpo in letras[1:]:
+            ferramentas.add(corpo)
+        ci = feats.combineFeatures.createInput(letras[0], ferramentas)
+        ci.operation = adsk.fusion.FeatureOperations.JoinFeatureOperation
+        feats.combineFeatures.add(ci)
+    corpos = [b for b in root.bRepBodies if b.entityToken not in antes]
+    aviso = (None if menor == mm else
+             f'contorno saiu com {menor} mm em alguma letra, não {mm}: o offset do Fusion '
+             'falhou acima disso')
+    return dict(corpos=corpos, mm=menor, aviso=aviso)
 
 
 # --- encaixes prontos (F9) --------------------------------------------------
@@ -1165,7 +1394,7 @@ def pino_alinhamento(body, x_mm, y_mm, diametro_mm=6.0, altura_mm=None, furo=Fal
 
 
 def texto_em_arco(sk, texto, r_dentro, r_fora, fonte, lado='cima', prop_max=PROP_TEXTO,
-                  angulo_max=ARCO_MAX, centro=(0.0, 0.0)):
+                  angulo_max=ARCO_MAX, centro=(0.0, 0.0), espacamento=0.0):
     """Texto seguindo um arco concêntrico, na faixa entre `r_dentro` e `r_fora` (mm).
 
     Para porta-copo, medalha e plaquinha redonda: `lado = 'cima'` lê da esquerda
@@ -1173,7 +1402,8 @@ def texto_em_arco(sk, texto, r_dentro, r_fora, fonte, lado='cima', prop_max=PROP
     lê da esquerda para a direita no pé do círculo, com o pé da letra para fora.
     Mede o texto reto, dimensiona com `arco_que_cabe()` (respiro de `prop_max`
     na faixa, até `angulo_max` graus), cria o caminho como linha de construção e
-    acerta o raio para a letra ficar no meio da faixa. Uma linha só.
+    acerta o raio para a letra ficar no meio da faixa. Uma linha só. `fonte` e
+    `espacamento` como em `texto_que_cabe()`.
 
     Devolve dict(texto, altura_mm, angulo_graus, raio_mm, folga_mm, traco_mm,
     aviso): `raio_mm` é o raio do caminho (linha de base), `angulo_graus` o arco
@@ -1195,7 +1425,7 @@ def texto_em_arco(sk, texto, r_dentro, r_fora, fonte, lado='cima', prop_max=PROP
     ti = sk.sketchTexts.createInput2(texto, cm(alt0))
     ti.setAsMultiLine(P(cm(cx - meia), cm(cy - alt0), 0), P(cm(cx + meia), cm(cy + alt0), 0),
                       H, adsk.core.VerticalAlignments.MiddleVerticalAlignment, 0)
-    ti.fontName = fonte
+    _fonte_no_input(ti, fonte, espacamento)
     st = sk.sketchTexts.add(ti)
     bb = st.boundingBox
     larg, alto = (bb.maxPoint.x - bb.minPoint.x) * 10, (bb.maxPoint.y - bb.minPoint.y) * 10
@@ -1215,7 +1445,7 @@ def texto_em_arco(sk, texto, r_dentro, r_fora, fonte, lado='cima', prop_max=PROP
         arco.isConstruction = True
         ti = sk.sketchTexts.createInput2(texto, cm(alt))
         ti.setAsAlongPath(arco, True, H, 0)   # o Fusion vira a letra para ler nos dois lados
-        ti.fontName = fonte
+        _fonte_no_input(ti, fonte, espacamento)
         st = sk.sketchTexts.add(ti)
         bb = st.boundingBox
         # ponto mais longe do centro, no meio do arco: topo da letra (cima), pé (baixo)

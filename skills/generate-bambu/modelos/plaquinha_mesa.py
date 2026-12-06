@@ -138,6 +138,8 @@ def run(context):
     print(json.dumps(dict(peca='plaquinha_mesa', texto_mm=round(alt, 2),
                           bbox_texto_mm=texto['bbox_mm'], folga_texto_mm=texto['folga_mm'],
                           traco_texto_mm=texto['traco_mm'], aviso_texto=texto['aviso'],
+                          contraste_texto=round(kit.contraste(COR_TEXTO, COR_PLACA), 1),
+                          aviso_contraste=kit.aviso_contraste(COR_TEXTO, COR_PLACA),
                           rasgo_mm=round(rasgo, 2),
                           total_mm=[LARGURA, round(ALTURA + VAO + PE[1], 2),
                                     round(PE_CAMADAS * CAMADA, 2)],

@@ -26,9 +26,9 @@ na primeira vez que usar uma delas, rode, valide e confira as vistas antes de mo
 | `chaveiro.py` | placa com furo e nome em relevo, 60 × 30 mm | 1 placa, 2 nome | `NOME`, `LARGURA`, `ALTURA`, `FURO` | nome encolhe até caber ao lado do furo; para abaixo de 6 mm |
 | `chaveiro_contorno.py` | base que segue o contorno do nome (offset 2,5 mm) e argola na ponta | 1 base, 2 nome | `NOME`, `LARGURA_MAX`, `ALTURA_MAX`, `OFFSET` | miolo das letras vira base; canto arredondado antes do offset (sem espinho) e fresta fechada; ponte sob o nome e argola tangente à 1ª letra: base num pedaço só |
 | `porta_copo.py` | disco Ø90 com borda em relevo e texto embutido rente | 1 disco, 2 borda + texto | `DIAMETRO`, `TEXTO`, `ESTILO_COR`, `BORDA_CAMADAS`, `TEXTO_CAMADAS` | copo apoia só no anel, sobre disco liso (texto embutido); em `'relevo'`, borda 3 camadas acima do texto; chanfro antes do relevo |
-| `placa_texto.py` | letreiro 150 × 50 mm com moldura | 1 placa, 2 moldura, 3 texto se a cor for outra | `TEXTO`, `LARGURA`, `ALTURA`, `COR_TEXTO` | texto que transborda a caixa do `setAsMultiLine`; slot do texto segue a cor |
+| `placa_texto.py` | letreiro 150 × 50 mm com moldura e contorno opcional do texto | 1 placa, 2 moldura, texto e contorno no slot da cor (novo se a cor for outra) | `TEXTO`, `LARGURA`, `ALTURA`, `COR_TEXTO`, `CONTORNO_MM`, `COR_CONTORNO` | texto que transborda a caixa do `setAsMultiLine`; slot do texto e do contorno segue a cor |
 | `vaso.py` | vaso de revolução, 80 mm, com pé recuado, boca arredondada, dreno opcional e textura (nervuras, canais ou facetado) | 1 vaso | `ALTURA_CAMADAS`, `RAIO_BASE`, `RAIO_TOPO`, `PAREDE`, `PE_CAMADAS`, `PE_RECUO`, `DRENO_MM`, `TEXTURA` | Y do sketch é −Z no plano XZ; recusa qualquer trecho do perfil acima de 45° (degrau do pé a 45°); canto piso/parede em arco encolhe até caber; canal não deixa parede < 0,8 mm |
-| `caixa_tampa.py` | caixa 80 × 60 × 40 mm e tampa de encaixe, cantos arredondados | 1 caixa e tampa; 2 tampa se `COR_TAMPA` for outra | `COMPRIMENTO`, `LARGURA`, `ALTURA_CAMADAS`, `FOLGA`, `COR_TAMPA`, `RAIO_CANTO`, `RAIO_FUNDO` | aba da tampa por dentro da parede menos a `folga`, com o raio de dentro menos a `folga` (folga igual no canto); fillet vertical antes do shell e recusa raio até a parede; duas cores lado a lado avisam ~67 camadas com troca |
+| `caixa_tampa.py` | caixa 80 × 60 × 40 mm e tampa de encaixe, cantos arredondados, trava opcional | 1 caixa e tampa; 2 tampa se `COR_TAMPA` for outra | `COMPRIMENTO`, `LARGURA`, `ALTURA_CAMADAS`, `FOLGA`, `COR_TAMPA`, `RAIO_CANTO`, `RAIO_FUNDO`, `TRAVA`, `DEDEIRA`, `LABIO` | aba da tampa por dentro da parede menos a `folga`, com o raio de dentro menos a `folga` (folga igual no canto) e chanfro de entrada só por fora da ponta; fillet vertical antes do shell e recusa raio até a parede; `TRAVA = 'snap'` (ressalto de 0,3–0,4 mm no meio de cada lado da aba, rebaixo na parede, flancos de 45°) ou `'ima'` (pilares nos cantos e ímã embutido, camadas da pausa no JSON); lábio de 0,5 mm esconde a linha da folga; duas cores lado a lado avisam ~67 camadas com troca |
 | `engrenagem.py` | engrenagem reta, módulo 2, 20 dentes | 1 engrenagem | `MODULO`, `DENTES`, `FURO`, `ESPESSURA_CAMADAS` | evolvente amostrada ponto a ponto; recusa módulo < 1 mm e furo que come o pé do dente |
 | `suporte_celular.py` | suporte de mesa, encosto a 65° | 1 suporte | `ANGULO`, `ENCOSTO`, `APOIO`, `LARGURA_CAMADAS` | impresso de lado (sem balanço); recusa encosto que passa da base e tomba |
 | `tag_nome.py` | tag de mala 85 × 45 mm com rasgo da alça | 1 placa, 2 nome | `NOME`, `LARGURA`, `ALTURA`, `RASGO` | fillet só nos cantos de fora; nome encolhe até caber ao lado do rasgo |
@@ -67,7 +67,8 @@ na primeira vez que usar uma delas, rode, valide e confira as vistas antes de mo
   kit para com erro. Onde o relevo encosta na beira (borda e encosto do
   `porta_cartao.py`), o acabamento vai no topo do relevo, não na base. A tampa da
   `caixa_tampa.py` não leva: a face vista é a de baixo (chanfro de base) e a ponta da
-  aba é da #64. O `vaso.py` fica de fora: a boca dele é da #67.
+  aba leva o chanfro de entrada (`CHANFRO_ABA`, só no contorno de fora, com
+  `kit.chanfro_arestas()`). O `vaso.py` fica de fora: a boca dele é da #67.
 - Peça oca (caixa, organizador) não fica com canto de **dentro** vivo (junta sujeira e
   racha na quina): `kit.fillet_cantos(corpo, RAIO_CANTO)` nas arestas verticais de fora
   **antes** do shell (o shell herda, e o canto de dentro sai com `RAIO_CANTO - parede`)
@@ -116,6 +117,34 @@ na primeira vez que usar uma delas, rode, valide e confira as vistas antes de mo
   lendo da esquerda para a direita), com 60 % da largura da faixa de letra e no máximo
   `ARCO_MAX` (140°) de arco. No `porta_copo.py`, `TEXTO_ARCO` liga o arco junto da
   borda e o texto do meio encolhe para dentro dele; `''` (padrão) deixa a peça como era.
+- Contraste: todo modelo com texto devolve no JSON `contraste_texto` (razão do WCAG
+  entre a cor do texto e a cor onde ele apoia, de 1 a 21) e `aviso_contraste` abaixo
+  de 3:1 (`kit.CONTRASTE_MIN`), com o filamento do catálogo de maior contraste com o
+  apoio (`kit.CORES_CATALOGO`, cópia do padrão de `scripts/cores.py`; o teste cobra) e
+  a saída do contorno. Amarelo sobre branco dá ~1,2:1. O aviso vai na mensagem do 1e;
+  as cores padrão de todo modelo passam (`tests/test_modelos.py` cobra).
+- Contorno (outline): `kit.contorno_texto(root, texto, area, fonte, z, altura, mm)` põe
+  por baixo das letras uma camada de outra cor com o contorno de fora delas deslocado
+  `mm` para fora (0,8 a 1,2 mm, `CONTORNO_MM`; 0 desliga). Texto claro em base clara
+  volta a se ler sem trocar a paleta. O texto vai num plano em `z + altura`
+  (`kit.plano_em(root, 'base + contorno')`), com os mesmos `texto`, `area`, `fonte` e
+  proporção, e fica inteiro apoiado; o miolo do o e do a fica na cor da base. O
+  deslocamento é feito no sólido (faces laterais de cada letra), não no offset de
+  sketch: neste, letra de spline vizinha de outra (o m de "Bem-vindo" a 16 mm) ficava
+  sem perfil, calada. Letra cujo offset falha tenta com 0,1 mm a menos até 0,8; o JSON
+  traz `contorno_mm` (o que saiu) e `aviso_contorno`. Com contorno, o contraste é
+  medido contra a cor do contorno. Exemplo na `placa_texto.py`: `CONTORNO_MM`,
+  `CONTORNO_CAMADAS` (3 camadas) e `COR_CONTORNO`.
+- Fontes: `kit.FONTES_ESTILO` dá a fonte por uso, todas medidas no Fusion com traço de
+  0,8 mm ou mais a partir de 8 mm de letra: `padrao` Arial Black, `pesada` Segoe UI
+  Black, `arredondada` Comic Sans MS Bold (lembrancinha), `condensada` Impact (nome
+  longo, ~60 % da largura da Arial Black) e `stencil` Stencil (vem com o Office: sem
+  ele, o Fusion recusa o nome com erro, não troca de fonte). ` Bold` no fim do nome
+  liga o negrito. A Bahnschrift é recusada: o Fusion desenha, mas a extrusão falha.
+  Fonte fora de `TRACO_FONTE` estima o traço pelo menor valor da tabela.
+- Espaçamento: `texto_que_cabe()` e `texto_em_arco()` aceitam `espacamento`, em % do
+  `characterSpacing` do Fusion (de −10 a 50; 10 abre ~0,08 × altura por vão). Nome
+  curto em letra grande fica melhor com 5 a 15; na `placa_texto.py` é `ESPACAMENTO`.
 - Na conferência, o Fusion com **Y para cima** mostra o topo da peça na vista
   `front`, não em `top`.
 

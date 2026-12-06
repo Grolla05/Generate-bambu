@@ -245,9 +245,9 @@ def test_traco_abaixo_de_uma_linha_nao_sai():
 
 
 def test_fonte_fora_da_tabela_estima_por_baixo():
-    assert kit.traco_estimado("Comic Sans MS", 10.0) == pytest.approx(
+    assert kit.traco_estimado("Papyrus", 10.0) == pytest.approx(
         10.0 * min(kit.TRACO_FONTE.values()))
-    assert "fora da tabela" in kit.aviso_traco("Comic Sans MS", 6.0)
+    assert "fora da tabela" in kit.aviso_traco("Papyrus", 6.0)
 
 
 def test_limites_de_traco_iguais_aos_do_validar():
@@ -726,3 +726,114 @@ def test_texturas_usam_compute_option_e_limitam_instancias():
     assert "patternComputeOption" in FONTE
     with pytest.raises(ValueError):
         kit._checar_compute("rapido")
+
+
+# --- contraste e contorno do texto (#65) --------------------------------------
+
+def test_luminancia_dos_extremos():
+    assert kit.luminancia("#000000") == 0
+    assert kit.luminancia("#FFFFFF") == pytest.approx(1)
+
+
+def test_contraste_vai_de_1_a_21_e_e_simetrico():
+    assert kit.contraste("#000000", "#ffffff") == pytest.approx(21)
+    assert kit.contraste("#1f4e9c", "#1F4E9C") == pytest.approx(1)
+    assert kit.contraste("#f4ee2a", "#ffffff") == pytest.approx(kit.contraste("#ffffff", "#f4ee2a"))
+
+
+def test_amarelo_sobre_branco_avisa_e_sugere_o_preto():
+    assert kit.contraste("#F4EE2A", "#FFFFFF") < 1.5
+    aviso = kit.aviso_contraste("#F4EE2A", "#FFFFFF")
+    assert aviso and "Black #000000" in aviso and "CONTORNO_MM" in aviso
+
+
+def test_branco_sobre_azul_nao_avisa():
+    assert kit.aviso_contraste("#ffffff", "#1f4e9c") is None
+
+
+def test_amarelo_com_contorno_escuro_nao_avisa():
+    assert kit.aviso_contraste("#F4EE2A", "#222222") is None
+
+
+def test_limite_de_contraste_e_o_do_wcag_para_texto_grande():
+    assert kit.CONTRASTE_MIN == 3.0
+    # cinza #999999 sobre branco fica abaixo de 3:1, #888888 acima
+    assert kit.aviso_contraste("#999999", "#ffffff")
+    assert kit.aviso_contraste("#888888", "#ffffff") is None
+
+
+def test_catalogo_do_kit_igual_ao_do_cores():
+    import cores
+    assert list(kit.CORES_CATALOGO) == [(c["nome"], c["cor"]) for c in cores.CATALOGO_PADRAO]
+
+
+def test_maior_contraste_aceita_o_catalogo_do_usuario():
+    meus = [{"nome": "Azul", "material": "PLA", "cor": "#0A2989"},
+            {"nome": "Branco", "material": "PLA", "cor": "#FFFFFF"}]
+    nome, cor, razao = kit.cor_de_mais_contraste("#F4EE2A", meus)
+    assert (nome, cor) == ("Azul", "#0A2989") and razao > 3
+    assert "Azul #0A2989" in kit.aviso_contraste("#FFFFFF", "#F7E6DE", meus)
+
+
+def test_maior_contraste_recusa_catalogo_vazio():
+    with pytest.raises(ValueError):
+        kit.cor_de_mais_contraste("#ffffff", [])
+
+
+@pytest.mark.parametrize("mm", [0, 0.0, 0.8, 1.0, 1.2])
+def test_contorno_na_faixa_ou_desligado(mm):
+    assert kit.checar_contorno(mm) == mm
+
+
+@pytest.mark.parametrize("mm", [0.5, 1.5, -1.0])
+def test_contorno_fora_da_faixa(mm):
+    with pytest.raises(ValueError):
+        kit.checar_contorno(mm)
+
+
+def test_contorno_padrao_na_faixa_e_acima_do_que_some():
+    assert kit.CONTORNO_MIN <= kit.CONTORNO_MM <= kit.CONTORNO_MAX
+    assert kit.CONTORNO_MIN >= kit.PAREDE_AVISO_MM
+
+
+# --- fontes curadas e espaçamento (#65) ---------------------------------------
+
+def test_toda_fonte_curada_tem_traco_medido():
+    for fonte in kit.FONTES_ESTILO.values():
+        assert fonte in kit.TRACO_FONTE, fonte
+
+
+@pytest.mark.parametrize("estilo", sorted(kit.FONTES_ESTILO))
+def test_fonte_curada_passa_do_traco_minimo_a_8_mm(estilo):
+    assert kit.aviso_traco(kit.FONTES_ESTILO[estilo], 8.0) is None
+
+
+def test_fontes_da_issue_presentes():
+    assert {"padrao", "arredondada", "condensada"} <= set(kit.FONTES_ESTILO)
+
+
+def test_negrito_pelo_sufixo_bold():
+    assert kit.fonte_e_estilo("Comic Sans MS Bold") == ("Comic Sans MS", True)
+    assert kit.fonte_e_estilo("Arial Black") == ("Arial Black", False)
+
+
+def test_negrito_engrossa_o_traco():
+    assert kit.traco_estimado("Comic Sans MS Bold", 10) > kit.traco_estimado("Comic Sans MS", 10)
+
+
+@pytest.mark.parametrize("fonte", ["Bahnschrift", "Bahnschrift SemiBold Condensed"])
+def test_fonte_que_nao_extruda_e_recusada(fonte):
+    with pytest.raises(ValueError, match="extrusão"):
+        kit.fonte_e_estilo(fonte)
+
+
+@pytest.mark.parametrize("pct", [0, 10, -10, 50])
+def test_espacamento_na_faixa(pct):
+    assert kit.checar_espacamento(pct) == pct
+
+
+@pytest.mark.parametrize("pct", [-20, 80])
+def test_espacamento_fora_da_faixa(pct):
+    with pytest.raises(ValueError):
+        kit.checar_espacamento(pct)
+

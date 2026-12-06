@@ -258,6 +258,29 @@ def test_modelo_com_texto_devolve_traco_e_aviso(arquivo):
     assert "traco_texto_mm=" in codigo and "aviso_texto=" in codigo
 
 
+@pytest.mark.parametrize("arquivo", ARQUIVOS, ids=lambda a: a.name)
+def test_modelo_com_texto_confere_o_contraste(arquivo):
+    """Todo modelo com texto devolve o contraste com a cor de apoio, e o padrão se lê."""
+    import fusion_kit
+    codigo = _codigo(arquivo)
+    if "kit.texto_que_cabe(" not in codigo and "kit.texto_em_arco(" not in codigo:
+        pytest.skip("sem texto")
+    assert "contraste_texto=" in codigo
+    chamadas = re.findall(r"kit\.aviso_contraste\((\w+), (\w+)\)", codigo)
+    assert chamadas, "aviso_contraste=kit.aviso_contraste(cor_texto, cor_apoio)"
+    for texto, apoio in chamadas:
+        cores = {n: re.search(rf"^{n} = '(#[0-9a-fA-F]{{6}})'", codigo, re.MULTILINE)
+                 for n in (texto, apoio)}
+        if all(cores.values()):
+            assert fusion_kit.aviso_contraste(cores[texto][1], cores[apoio][1]) is None
+
+
+def test_placa_tem_contorno_desligado_por_padrao():
+    codigo = _codigo(MODELOS / "placa_texto.py")
+    assert re.search(r"^CONTORNO_MM = 0\.0", codigo, re.MULTILINE)
+    assert "kit.contorno_texto(" in codigo
+
+
 def test_porta_copo_apoia_o_copo_na_borda_e_nao_no_texto():
     codigo = _codigo(MODELOS / "porta_copo.py")
 
