@@ -36,6 +36,8 @@ COR_TEXTO = '#ffffff'
 CHANFRO_BASE = 0.5     # aresta de baixo, contra o pé de elefante; 0 desliga
 ACABAMENTO_TOPO = 'fillet'  # aresta de cima: 'fillet', 'chanfro' ou 'nenhum'
 ACABAMENTO_MM = 0.8    # menor que OFFSET: o nome não fica sobre a curva
+ESTILO_COR = 'relevo'  # 'relevo' (por cima) ou 'embutido' (rente ao topo, liso)
+EMBUTIDO_CAMADAS = 4   # 4 x 0,12 = 0,48 mm de cor embutida (3 a 5)
 # ----------------------------------------------------------------------------
 
 HELPERS = r'<pasta da skill>/helpers'   # o agente troca pela pasta real da skill
@@ -125,7 +127,10 @@ def run(context):
     # nome em relevo, num plano no topo da base, no mesmo lugar do guia
     sk2 = root.sketches.add(kit.plano_em(root, 'base'))
     texto = kit.texto_que_cabe(sk2, NOME, area, FONTE, TEXTO_PROP_MAX)
-    letras = ext.addSimple(texto['texto'], VI.createByString('relevo'), NB)
+    if kit.estilo_embutido(ESTILO_COR):
+        letras = kit.embutir(base, texto['texto'], EMBUTIDO_CAMADAS)
+    else:
+        letras = ext.addSimple(texto['texto'], VI.createByString('relevo'), NB)
     for i in range(letras.bodies.count):
         b = letras.bodies.item(i)
         b.name = f'slot2_texto_{i + 1}'
@@ -138,7 +143,9 @@ def run(context):
                           traco_texto_mm=texto['traco_mm'], aviso_texto=texto['aviso'],
                           total_mm=[round((bbb.maxPoint.x - bbb.minPoint.x) * 10, 2),
                                     round((bbb.maxPoint.y - bbb.minPoint.y) * 10, 2),
-                                    round((BASE_CAMADAS + RELEVO_CAMADAS) * CAMADA, 2)],
+                                    round((BASE_CAMADAS + (ESTILO_COR == 'relevo')
+                                           * RELEVO_CAMADAS) * CAMADA, 2)],
                           argola_mm=dict(centro=[round(xa, 2), round(cy, 2)], furo=FURO,
                                          externo=round(2 * raio, 2)),
+                          estilo_cor=ESTILO_COR,
                           slots={1: COR_BASE, 2: COR_TEXTO}), ensure_ascii=False))

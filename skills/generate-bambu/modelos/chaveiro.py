@@ -32,6 +32,8 @@ COR_TEXTO = '#ffffff'
 CHANFRO_BASE = 0.5     # aresta de baixo, contra o pé de elefante; 0 desliga
 ACABAMENTO_TOPO = 'fillet'  # aresta de cima: 'fillet', 'chanfro' ou 'nenhum'
 ACABAMENTO_MM = 0.8    # menor que MARGEM: o nome não fica sobre a curva
+ESTILO_COR = 'relevo'  # 'relevo' (por cima) ou 'embutido' (rente ao topo, liso)
+EMBUTIDO_CAMADAS = 4   # 4 x 0,12 = 0,48 mm de cor embutida (3 a 5)
 # ----------------------------------------------------------------------------
 
 HELPERS = r'<pasta da skill>/helpers'   # o agente troca pela pasta real da skill
@@ -102,7 +104,10 @@ def run(context):
     if alt < TEXTO_MIN_MM:
         raise RuntimeError(f'nome a {alt:.1f} mm fica abaixo de {TEXTO_MIN_MM} mm: '
                            'encurte o nome ou aumente LARGURA')
-    letras = ext.addSimple(texto['texto'], VI.createByString('relevo'), NB)
+    if kit.estilo_embutido(ESTILO_COR):
+        letras = kit.embutir(base, texto['texto'], EMBUTIDO_CAMADAS)
+    else:
+        letras = ext.addSimple(texto['texto'], VI.createByString('relevo'), NB)
     for i in range(letras.bodies.count):
         b = letras.bodies.item(i)
         b.name = f'slot2_texto_{i + 1}'
@@ -113,5 +118,7 @@ def run(context):
                           bbox_texto_mm=texto['bbox_mm'], folga_texto_mm=texto['folga_mm'],
                           traco_texto_mm=texto['traco_mm'], aviso_texto=texto['aviso'],
                           total_mm=[LARGURA, ALTURA,
-                                    round((BASE_CAMADAS + RELEVO_CAMADAS) * CAMADA, 2)],
+                                    round((BASE_CAMADAS + (ESTILO_COR == 'relevo')
+                                           * RELEVO_CAMADAS) * CAMADA, 2)],
+                          estilo_cor=ESTILO_COR,
                           slots={1: COR_BASE, 2: COR_TEXTO}), ensure_ascii=False))

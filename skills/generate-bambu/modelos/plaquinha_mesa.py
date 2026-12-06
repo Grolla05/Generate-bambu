@@ -34,6 +34,8 @@ COR_TEXTO = '#b8860b'
 CHANFRO_BASE = 0.5     # aresta de baixo, contra o pé de elefante; 0 desliga
 ACABAMENTO_TOPO = 'fillet'  # aresta de cima: 'fillet', 'chanfro' ou 'nenhum'
 ACABAMENTO_MM = 0.8    # menor que MARGEM; vale para placa e pés
+ESTILO_COR = 'relevo'  # 'relevo' (por cima) ou 'embutido' (rente ao topo, liso)
+EMBUTIDO_CAMADAS = 4   # 4 x 0,12 = 0,48 mm de cor embutida (3 a 5)
 # ----------------------------------------------------------------------------
 
 HELPERS = r'<pasta da skill>/helpers'   # o agente troca pela pasta real da skill
@@ -103,7 +105,10 @@ def run(context):
     if alt < TEXTO_MIN_MM:
         raise RuntimeError(f'texto a {alt:.1f} mm fica abaixo de {TEXTO_MIN_MM} mm: '
                            'encurte o texto ou aumente LARGURA')
-    letras = ext.addSimple(texto['texto'], VI.createByString('relevo'), NB)
+    if kit.estilo_embutido(ESTILO_COR):
+        letras = kit.embutir(placa, texto['texto'], EMBUTIDO_CAMADAS)
+    else:
+        letras = ext.addSimple(texto['texto'], VI.createByString('relevo'), NB)
     for i in range(letras.bodies.count):
         b = letras.bodies.item(i)
         b.name = f'slot2_texto_{i + 1}'
@@ -136,4 +141,5 @@ def run(context):
                           rasgo_mm=round(rasgo, 2),
                           total_mm=[LARGURA, round(ALTURA + VAO + PE[1], 2),
                                     round(PE_CAMADAS * CAMADA, 2)],
+                          estilo_cor=ESTILO_COR,
                           slots={1: COR_PLACA, 2: COR_TEXTO}), ensure_ascii=False))
