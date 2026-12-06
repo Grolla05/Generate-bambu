@@ -150,6 +150,11 @@ mesmo `slotN_` e o `agrupar_3mf.py` junta no passo 3.
 
 Texto pequeno: altura ≥ 6 mm em relevo, ≥ 8 mm gravado; traço ≥ 0,8 mm.
 Fonte com serifa fina some — prefira Arial, Arial Black, Verdana.
+Fontes testadas por uso em `kit.FONTES_ESTILO` (traço medido em `TRACO_FONTE`);
+nome de fonte inexistente dá erro `invalid input font name` (o Fusion não troca
+sozinho). Negrito: `ti.textStyle = adsk.fusion.TextStyles.TextStyleBold`. Espaço entre
+letras: `ti.definition.characterSpacing = 10` (em %, depois do `setAsMultiLine` ou do
+`setAsAlongPath`). Contraste e contorno do texto: `modelos/README.md`.
 
 ---
 
