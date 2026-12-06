@@ -41,6 +41,11 @@ na primeira vez que usar uma delas, rode, valide e confira as vistas antes de mo
   `cm()`. Um conserto lá vale para todos; o modelo não redefine essas funções
   (`tests/test_modelos.py` cobra). Último recurso, se o import falhar: colar o
   `fusion_kit.py` inteiro no começo do script e trocar `kit.` por nada.
+- Encaixe funcional também vem do kit, numa linha: `kit.bolsao_ima()` (devolve a camada
+  da pausa no ímã embutido), `kit.inserto_porca()` (porca M3/M4 ou inserto a quente),
+  `kit.furo_escareado()`, `kit.pendurador()` e `kit.pino_alinhamento()`. Vão depois da
+  base e antes do `chanfro_base`. Medidas e tabela em `referencias/fusion-api.md`
+  (seção *Encaixes prontos*).
 - Toda peça chanfra a aresta de baixo com `kit.chanfro_base(corpo, CHANFRO_BASE)`
   (0,5 mm por padrão, 0 desliga): a primeira camada sai esmagada e mais larga, e o
   chanfro esconde a rebarba. Vai logo depois da base, do fillet vertical e do shell,
