@@ -1,6 +1,6 @@
 ---
 name: generate-bambu
-description: "Modela e prepara peças para impressão 3D multicor no Autodesk Fusion ou no Blender, com fatiamento no Bambu Studio. Use para criar, desenhar, projetar ou modelar placa, letreiro, chaveiro, lembrancinha, ímã, porta-copo, vaso, pote, caixa, suporte, engrenagem, bicho, boneco low-poly ou peça multicolor. Use for 3D print, 3D model, keychain, nameplate, sign, coaster, vase, box, bracket, gear, multicolor, 3MF, Bambu Lab, AMS, Fusion. Não use para SVG ou desenho 2D que não vá para impressão 3D."
+description: "Modela e prepara peças para impressão 3D multicor no Autodesk Fusion ou no Blender, com fatiamento no Bambu Studio. Use para criar, desenhar, projetar ou modelar placa, letreiro, chaveiro, lembrancinha, ímã, porta-copo, vaso, pote, caixa, suporte, engrenagem, bicho, boneco low-poly, litofania ou peça multicolor. Use for 3D print, 3D model, keychain, nameplate, sign, coaster, vase, box, bracket, gear, lithophane, multicolor, 3MF, Bambu Lab, AMS, Fusion. Não use para SVG ou desenho 2D que não vá para impressão 3D."
 license: MIT
 compatibility: "Windows; Python 3.10+; Autodesk Fusion com servidor MCP local ativo ou Blender 5.1+; Bambu Studio testado na 02.08.03.66; Bambu Lab A1 com AMS Lite (A1 mini e P1S conferidas até o fatiamento). Controle de tela é opcional."
 metadata:
@@ -91,6 +91,9 @@ O que dá para oferecer: um desenho **original** seu (um carro inventado, um
 motivo genérico que não seja um modelo específico), ou um **modelo pronto com
 licença conferida**. Diga em uma linha, sem sermão, e siga. Em contexto de
 venda a linha é mais firme.
+
+Litofania de foto vale o mesmo: só com imagem do próprio usuário ou licenciada.
+Pergunte de onde vem a foto; sendo dele, sai no Blender (`referencias/blender-api.md`).
 
 **2. O pedido é geometria construída?** Placa, letreiro, chaveiro,
 lembrancinha, ímã, porta-copo, quadro em relevo, engrenagem, vaso, pote,
