@@ -22,7 +22,7 @@ RECUO = 1.0            # distância do anel até a beira do disco
 MARGEM = 4.0           # folga entre anel e texto
 BASE_CAMADAS = 30      # 30 x 0,12 = 3,60 mm
 RELEVO_CAMADAS = 6     # 6 x 0,12 = 0,72 mm
-CHANFRO = 0.6
+CHANFRO_BASE = 0.6     # aresta de baixo, contra o pé de elefante; 0 desliga
 FONTE = 'Arial Black'
 TEXTO_MIN_MM = 6.0
 TEXTO_PROP_MAX = 0.6     # letra <= 60% da altura livre
@@ -76,15 +76,8 @@ def run(context):
     disco = ext.addSimple(sk.profiles.item(0), VI.createByString('base'), NB).bodies.item(0)
     disco.name = 'slot1_base'
 
-    # chanfro só na aresta circular de baixo (z = 0), antes do relevo
-    arestas = adsk.core.ObjectCollection.create()
-    for ed in disco.edges:
-        if abs(ed.boundingBox.maxPoint.z) < 1e-6:
-            arestas.add(ed)
-    ci = root.features.chamferFeatures.createInput2()
-    ci.chamferEdgeSets.addEqualDistanceChamferEdgeSet(
-        arestas, VI.createByString(f'{CHANFRO} mm'), True)
-    root.features.chamferFeatures.add(ci)
+    # chanfro só na aresta de baixo (z = 0), antes do relevo
+    kit.chanfro_base(disco, CHANFRO_BASE, BASE_CAMADAS * CAMADA)
     kit.colorir(disco, COR_BASE)
 
     plano = kit.plano_em(root, 'base')

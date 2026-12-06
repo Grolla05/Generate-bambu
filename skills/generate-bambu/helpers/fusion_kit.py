@@ -21,6 +21,8 @@ except ImportError:          # fora do Fusion: só as funções puras servem
     adsk = None
 
 CAMADA = 0.12
+CHANFRO_BASE = 0.5   # aresta de baixo: tira o pé de elefante (fdm-a1.md: 0,5 a 1 mm)
+CHANFRO_MAX = 1.0
 PROP_TEXTO = 0.6     # altura nominal da letra <= 60% da altura livre: sempre sobra respiro
 APARENCIA_BASE = ('Fusion Appearance Library', 'Paint - Enamel Glossy (Yellow)')
 _RE_HEX = re.compile(r'^#[0-9a-fA-F]{6}$')
@@ -57,6 +59,15 @@ def folgas_texto(bbox, area):
     `bbox` e `area` são (x0, y0, x1, y1). Valor negativo = texto passou da área.
     """
     return (bbox[0] - area[0], bbox[1] - area[1], area[2] - bbox[2], area[3] - bbox[3])
+
+
+def checar_chanfro(mm, espessura_mm=None):
+    """Chanfro da aresta de baixo em mm: 0 desliga; até CHANFRO_MAX e abaixo da espessura."""
+    if mm < 0 or mm > CHANFRO_MAX:
+        raise ValueError(f'chanfro de base {mm} mm fora de 0 a {CHANFRO_MAX} mm')
+    if espessura_mm is not None and mm and mm >= espessura_mm / 2:
+        raise ValueError(f'chanfro de {mm} mm come metade da espessura de {espessura_mm} mm')
+    return mm
 
 
 def nome_da_cor(hexcor):
@@ -122,6 +133,35 @@ def arestas_verticais(body):
         if abs(s.x - t.x) < 1e-6 and abs(s.y - t.y) < 1e-6 and abs(s.z - t.z) > 1e-6:
             arestas.add(ed)
     return arestas
+
+
+def arestas_de_baixo(body):
+    """Arestas inteiras no plano da mesa (z = 0): contorno de fora e de furo."""
+    arestas = adsk.core.ObjectCollection.create()
+    for ed in body.edges:
+        bb = ed.boundingBox
+        if abs(bb.minPoint.z) < 1e-6 and abs(bb.maxPoint.z) < 1e-6:
+            arestas.add(ed)
+    return arestas
+
+
+def chanfro_base(body, mm=CHANFRO_BASE, espessura_mm=None):
+    """Chanfra a aresta de baixo de `body` (a primeira camada sai esmagada e larga).
+
+    Chame logo depois de criar a base e dos fillets verticais, antes das camadas
+    de cor. Em caixa com shell, depois do shell (só o contorno de fora fica em z = 0).
+    `mm = 0` não faz nada. Devolve a feature (ou None).
+    """
+    if not checar_chanfro(mm, espessura_mm):
+        return None
+    arestas = arestas_de_baixo(body)
+    if arestas.count == 0:
+        raise RuntimeError(f'{body.name}: nenhuma aresta em z = 0, o corpo não toca a mesa')
+    feats = body.parentComponent.features.chamferFeatures
+    ci = feats.createInput2()
+    ci.chamferEdgeSets.addEqualDistanceChamferEdgeSet(
+        arestas, adsk.core.ValueInput.createByString(f'{mm} mm'), True)
+    return feats.add(ci)
 
 
 def texto_que_cabe(sk, texto, area, fonte, prop_max=PROP_TEXTO):

@@ -24,6 +24,7 @@ APOIO = 12.0           # vão para a espessura do celular com capa
 BORDA = 12.0           # altura da borda da frente
 LARGURA_CAMADAS = 584  # 584 x 0,12 = 70,08 mm (impresso de lado: é a altura em Z)
 COR = '#34495e'
+CHANFRO_BASE = 0.5     # aresta de baixo, contra o pé de elefante; 0 desliga
 # ----------------------------------------------------------------------------
 
 HELPERS = r'<pasta da skill>/helpers'   # o agente troca pela pasta real da skill
@@ -94,6 +95,7 @@ def run(context):
     poligono(sk, pontos, cm, P)
     corpo = ext.addSimple(sk.profiles.item(0), VI.createByString('largura'), NB).bodies.item(0)
     corpo.name = 'slot1_suporte'
+    kit.chanfro_base(corpo, CHANFRO_BASE, ESPESSURA)
     kit.colorir(corpo, COR)
 
     app.activeViewport.fit()

@@ -21,6 +21,7 @@ PAREDE_CAMADAS = 13    # 13 x 0,12 = 1,56 mm (parede, fundo e divisória)
 COLUNAS = 3
 LINHAS = 2
 COR = '#16a085'
+CHANFRO_BASE = 0.5     # aresta de baixo, contra o pé de elefante; 0 desliga
 # ----------------------------------------------------------------------------
 
 HELPERS = r'<pasta da skill>/helpers'   # o agente troca pela pasta real da skill
@@ -81,6 +82,7 @@ def run(context):
     si = root.features.shellFeatures.createInput(faces, False)
     si.insideThickness = VI.createByString('parede')
     root.features.shellFeatures.add(si)
+    kit.chanfro_base(bandeja, CHANFRO_BASE, parede)
 
     # divisórias: do fundo (z = parede) até a borda, uma extrusão por divisória
     plano = kit.plano_em(root, 'parede')

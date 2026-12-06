@@ -23,6 +23,7 @@ BORDA_CAMADAS = 100    # 100 x 0,12 = 12,00 mm acima da base
 ENCOSTO_CAMADAS = 250  # 250 x 0,12 = 30,00 mm acima da base
 COR_BASE = '#2c3e50'
 COR_PAREDES = '#ecf0f1'
+CHANFRO_BASE = 0.5     # aresta de baixo, contra o pé de elefante; 0 desliga
 # ----------------------------------------------------------------------------
 
 HELPERS = r'<pasta da skill>/helpers'   # o agente troca pela pasta real da skill
@@ -78,6 +79,7 @@ def run(context):
         P(cm(-COMPRIMENTO / 2), 0, 0), P(cm(COMPRIMENTO / 2), cm(PROFUNDIDADE), 0))
     base = ext.addSimple(sk.profiles.item(0), VI.createByString('base'), NB).bodies.item(0)
     base.name = 'slot1_base'
+    kit.chanfro_base(base, CHANFRO_BASE, BASE_CAMADAS * CAMADA)
     kit.colorir(base, COR_BASE)
 
     plano = kit.plano_em(root, 'base')

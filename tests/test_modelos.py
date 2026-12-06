@@ -161,3 +161,11 @@ def test_texto_que_cabe_devolve_dict(arquivo):
 def test_readme_lista_exatamente_os_modelos():
     citados = set(re.findall(r"^\| `(\w+\.py)` \|", LEIA, re.MULTILINE))
     assert citados == {a.name for a in ARQUIVOS}
+
+
+@pytest.mark.parametrize("arquivo", ARQUIVOS, ids=lambda a: a.name)
+def test_modelo_chanfra_a_aresta_de_baixo(arquivo):
+    codigo = _codigo(arquivo)
+    assert re.search(r"^CHANFRO_BASE = [\d.]+", codigo, re.MULTILINE), "parâmetro CHANFRO_BASE"
+    assert "kit.chanfro_base(" in codigo
+    assert "chamferFeatures" not in codigo, "chanfro de base vem do kit"

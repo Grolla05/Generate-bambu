@@ -29,6 +29,7 @@ TEXTO_MIN_MM = 6.0
 TEXTO_PROP_MAX = 0.6     # letra <= 60% da altura livre
 COR_BASE = '#1f4e9c'
 COR_TEXTO = '#ffffff'
+CHANFRO_BASE = 0.5     # aresta de baixo, contra o pé de elefante; 0 desliga
 # ----------------------------------------------------------------------------
 
 HELPERS = r'<pasta da skill>/helpers'   # o agente troca pela pasta real da skill
@@ -85,6 +86,7 @@ def run(context):
     fi.edgeSetInputs.addConstantRadiusEdgeSet(
         kit.arestas_verticais(base), VI.createByString(f'{RAIO_CANTO} mm'), True)
     root.features.filletFeatures.add(fi)
+    kit.chanfro_base(base, CHANFRO_BASE, BASE_CAMADAS * CAMADA)
     kit.colorir(base, COR_BASE)
 
     # nome em relevo, num plano no topo da placa

@@ -177,8 +177,12 @@ fi.edgeSetInputs.addConstantRadiusEdgeSet(arestas, VI.createByString('3 mm'), Tr
 root.features.filletFeatures.add(fi)
 ```
 
-Chanfro de 0,5–1 mm na aresta de **baixo** reduz empenamento (`fdm-a1.md`):
-`chamferFeatures.createInput2()` + `chamferEdgeSets.addEqualDistanceChamferEdgeSet`.
+Chanfro de 0,5–1 mm na aresta de **baixo** tira o pé de elefante (a primeira
+camada esmagada que sai mais larga) e reduz empenamento (`fdm-a1.md`). Os modelos
+chamam `kit.chanfro_base(corpo, CHANFRO_BASE)`: arestas com z = 0 (contorno e furos),
+`chamferFeatures.createInput2()` + `addEqualDistanceChamferEdgeSet`. Ordem: depois do
+fillet vertical e do shell, antes das camadas de cor. A validação 1c avisa aresta de
+baixo sem chanfro.
 Rosca de verdade: `threadFeatures` (o parafuso ainda pede folga de 0,3 mm).
 
 ---
@@ -267,6 +271,19 @@ def run(context):
             y=round((bb.maxPoint.y-bb.minPoint.y)*10, 2),
             z=[round(z0*10, 3), round(z1*10, 3)],
             z_em_camadas=em_camadas, cor=cor)
+        if abs(z0) < 1e-6:     # aresta na mesa entre o fundo e uma parede quase vertical
+            vivas = 0
+            for ed in b.edges:
+                ebb = ed.boundingBox
+                if abs(ebb.minPoint.z) > 1e-6 or abs(ebb.maxPoint.z) > 1e-6:
+                    continue
+                for f in ed.faces:
+                    ok, n = f.evaluator.getNormalAtPoint(f.pointOnFace)
+                    if ok and abs(n.z) < 0.5:
+                        vivas += 1
+                        break
+            if vivas:
+                avisos.append(f'{b.name}: {vivas} aresta(s) de baixo sem chanfro (pé de elefante)')
     for slot, usadas in cores.items():
         if len(usadas) > 1:
             erros.append(f'slot{slot}: corpos com cores diferentes {sorted(usadas)}')

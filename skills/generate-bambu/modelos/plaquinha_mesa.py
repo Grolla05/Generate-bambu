@@ -31,6 +31,7 @@ TEXTO_MIN_MM = 8.0
 TEXTO_PROP_MAX = 0.6     # letra <= 60% da altura livre
 COR_PLACA = '#ffffff'
 COR_TEXTO = '#b8860b'
+CHANFRO_BASE = 0.5     # aresta de baixo, contra o pé de elefante; 0 desliga
 # ----------------------------------------------------------------------------
 
 HELPERS = r'<pasta da skill>/helpers'   # o agente troca pela pasta real da skill
@@ -89,6 +90,7 @@ def run(context):
         P(0, 0, 0), P(cm(LARGURA / 2), cm(ALTURA / 2), 0))
     placa = ext.addSimple(sk.profiles.item(0), VI.createByString('base'), NB).bodies.item(0)
     placa.name = 'slot1_placa'
+    kit.chanfro_base(placa, CHANFRO_BASE, espessura)
     kit.colorir(placa, COR_PLACA)
 
     sk2 = root.sketches.add(kit.plano_em(root, 'base'))
@@ -120,6 +122,7 @@ def run(context):
         ri.setDistanceExtent(False, VI.createByString('-rasgo'))
         ri.participantBodies = [pe]
         ext.add(ri)
+        kit.chanfro_base(pe, CHANFRO_BASE, None)
         kit.colorir(pe, COR_PLACA)
 
     app.activeViewport.fit()
