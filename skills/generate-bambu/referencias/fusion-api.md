@@ -116,7 +116,9 @@ for i in range(e.bodies.count):
 o texto transborda dela. Seis letras a 6 mm em Arial medem ~32 mm (≈ 5,4 mm por
 letra). Depois de extrudar, leia a bounding box das letras e confirme que não
 invadem furo nem outra cor; a validação 1c pega a sobreposição, mas é melhor
-dimensionar antes.
+dimensionar antes. Meça também a **altura**: acento e descendente (Á, Ç, g, p)
+passam da altura nominal da fonte. `kit.texto_que_cabe()` de `helpers/fusion_kit.py`
+faz as duas medidas e centra pela bounding box real.
 
 **Outra pegadinha testada:** texto extrudado vira **um corpo por letra** (AMIGOS →
 6 corpos, fora da ordem de leitura), e `Combine/Join` de corpos que não se tocam não une — o Fusion

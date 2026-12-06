@@ -21,6 +21,7 @@ except ImportError:          # fora do Fusion: só as funções puras servem
     adsk = None
 
 CAMADA = 0.12
+PROP_TEXTO = 0.6     # altura nominal da letra <= 60% da altura livre: sempre sobra respiro
 APARENCIA_BASE = ('Fusion Appearance Library', 'Paint - Enamel Glossy (Yellow)')
 _RE_HEX = re.compile(r'^#[0-9a-fA-F]{6}$')
 
@@ -37,6 +38,25 @@ def hex_para_rgb(hexcor):
     if not isinstance(hexcor, str) or not _RE_HEX.match(hexcor):
         raise ValueError(f'cor {hexcor!r} fora do padrão #rrggbb')
     return tuple(int(hexcor[i:i + 2], 16) for i in (1, 3, 5))
+
+
+def fator_texto(larg, alt, livre_l, livre_a):
+    """Escala que faz o texto caber nos dois eixos: < 1 encolhe, >= 1 já cabe.
+
+    Mede a altura REAL (acento e descendente passam da altura nominal da fonte),
+    não só a largura.
+    """
+    if larg <= 0 or alt <= 0:
+        raise ValueError(f'texto sem tamanho: {larg} x {alt} mm')
+    return min(livre_l / larg, livre_a / alt)
+
+
+def folgas_texto(bbox, area):
+    """Sobra do texto até cada lado da área livre, em mm: (esquerda, baixo, direita, cima).
+
+    `bbox` e `area` são (x0, y0, x1, y1). Valor negativo = texto passou da área.
+    """
+    return (bbox[0] - area[0], bbox[1] - area[1], area[2] - bbox[2], area[3] - bbox[3])
 
 
 def nome_da_cor(hexcor):
@@ -104,25 +124,53 @@ def arestas_verticais(body):
     return arestas
 
 
-def texto_que_cabe(sk, texto, x0, x1, alt_max, fonte):
-    """Texto centrado entre x0 e x1 (mm); encolhe até caber. Devolve (texto, altura).
+def texto_que_cabe(sk, texto, area, fonte, prop_max=PROP_TEXTO):
+    """Texto dentro de `area` = (x0, y0, x1, y1) em mm, centrado pela forma real.
 
-    A caixa do `setAsMultiLine` não limita a largura: o texto transborda dela,
-    então a largura é medida na bounding box e a fonte encolhe até caber.
+    Começa com a letra em `prop_max` da altura livre e encolhe até a bounding box
+    caber nos DOIS eixos (acento e descendente contam). Depois desloca o texto
+    pela diferença entre o centro da bounding box e o centro da área, para ficar
+    centrado no olho, e não pela linha de base da fonte. A caixa do
+    `setAsMultiLine` não limita nada: tudo é medido na bounding box.
+
+    Devolve dict(texto, altura_mm, bbox_mm, folga_mm): `altura_mm` é a altura
+    nominal da fonte; `folga_mm` é a menor sobra até a borda da área (>= 0).
     """
     P = adsk.core.Point3D.create
-    alt = alt_max
-    for _ in range(8):
+    x0, y0, x1, y1 = area
+    livre_l, livre_a = x1 - x0, y1 - y0
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+
+    def criar(alt, dx=0.0, dy=0.0):
+        meia_a = max(livre_a, 1.5 * alt) / 2
         ti = sk.sketchTexts.createInput2(texto, cm(alt))
-        ti.setAsMultiLine(P(cm(x0), cm(-alt_max / 2), 0), P(cm(x1), cm(alt_max / 2), 0),
+        ti.setAsMultiLine(P(cm(x0 + dx), cm(cy + dy - meia_a), 0),
+                          P(cm(x1 + dx), cm(cy + dy + meia_a), 0),
                           adsk.core.HorizontalAlignments.CenterHorizontalAlignment,
                           adsk.core.VerticalAlignments.MiddleVerticalAlignment, 0)
         ti.fontName = fonte
         st = sk.sketchTexts.add(ti)
         bb = st.boundingBox
-        larg = (bb.maxPoint.x - bb.minPoint.x) * 10
-        if larg <= (x1 - x0) + 1e-3:
-            return st, alt
+        return st, (bb.minPoint.x * 10, bb.minPoint.y * 10, bb.maxPoint.x * 10, bb.maxPoint.y * 10)
+
+    alt = prop_max * livre_a
+    for _ in range(10):
+        st, bb = criar(alt)
+        fator = fator_texto(bb[2] - bb[0], bb[3] - bb[1], livre_l, livre_a)
+        if fator >= 1 - 1e-3:
+            break
         st.deleteMe()
-        alt *= (x1 - x0) / larg * 0.97
-    raise RuntimeError('texto não coube depois de 8 tentativas')
+        alt *= fator * 0.97
+    else:
+        raise RuntimeError('texto não coube depois de 10 tentativas')
+
+    dx, dy = cx - (bb[0] + bb[2]) / 2, cy - (bb[1] + bb[3]) / 2
+    if abs(dx) > 0.05 or abs(dy) > 0.05:
+        st.deleteMe()
+        st, bb = criar(alt, dx, dy)
+    folga = min(folgas_texto(bb, area))
+    if folga < -1e-2:
+        raise RuntimeError(f'texto passou {-folga:.2f} mm da área livre depois de centrar')
+    return dict(texto=st, altura_mm=alt,
+                bbox_mm=[round(bb[2] - bb[0], 2), round(bb[3] - bb[1], 2)],
+                folga_mm=round(max(folga, 0.0), 2))

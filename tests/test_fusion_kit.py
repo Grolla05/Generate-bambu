@@ -59,3 +59,34 @@ def test_so_usa_stdlib_e_adsk():
 def test_nao_exporta_nem_salva():
     for proibido in ("exportManager", "saveAs", ".save(", "sendToPrintUtility"):
         assert proibido not in FONTE
+
+
+def test_nome_curto_e_limitado_pela_altura():
+    # "Ana" curto: largo 20, alto 15 numa área de 46 x 24 -> a altura aperta
+    assert kit.fator_texto(20, 15, 46, 24) == pytest.approx(24 / 15)
+    assert kit.fator_texto(30, 30, 46, 24) == pytest.approx(0.8)
+
+
+def test_nome_comprido_e_limitado_pela_largura():
+    assert kit.fator_texto(92, 10, 46, 24) == pytest.approx(0.5)
+
+
+def test_acento_que_estoura_a_altura_encolhe_mesmo_cabendo_na_largura():
+    # o bug do D1: só a largura era medida, e 40 < 46 passava
+    assert kit.fator_texto(40, 26, 46, 24) < 1
+
+
+@pytest.mark.parametrize(("larg", "alt"), [(0, 10), (10, 0), (-1, 5)])
+def test_fator_texto_recusa_texto_sem_tamanho(larg, alt):
+    with pytest.raises(ValueError):
+        kit.fator_texto(larg, alt, 46, 24)
+
+
+def test_folgas_texto_por_lado():
+    area = (-19, -12, 27, 12)
+    assert kit.folgas_texto((-15, -5, 23, 7), area) == (4, 7, 4, 5)
+    assert min(kit.folgas_texto((-20, -5, 23, 7), area)) == -1
+
+
+def test_proporcao_padrao_deixa_respiro():
+    assert 0 < kit.PROP_TEXTO <= 0.6
