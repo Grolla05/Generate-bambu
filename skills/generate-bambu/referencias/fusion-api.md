@@ -683,8 +683,8 @@ inclinada sai um pouco menos (canal de 0,8 em parede de 1,6 a 7,5°: 0,79 medido
 Fusion). Por isso o vaso usa `NERVURA_PROF = 0.6` por padrão, que deixa 1,0 mm.
 
 Conferido no Fusion em 06/12/2026, com os parâmetros padrão: vaso liso 1,8 s, nervuras
-2,4 s, canais 2,2 s, facetado 3,3 s; organizador com 180 furos 4,3 s; botão Ø30
-recartilhado (48 V) 0,3 s. Todos `ok: true` na validação.
+2,4 s, canais 2,2 s, facetado 3,3 s; organizador com 180 furos e os cantos internos da
+#63, 5,4 s; botão Ø30 recartilhado (48 V), 0,3 s. Todos `ok: true` na validação.
 
 ```python
 # vaso: o trecho reto do corpo, do pé até uma parede abaixo da boca (raio, z em mm)
