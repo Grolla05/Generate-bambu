@@ -141,6 +141,8 @@ def run(context):
     print(json.dumps(dict(peca='chaveiro_contorno', texto_mm=round(texto['altura_mm'], 2),
                           bbox_texto_mm=texto['bbox_mm'], folga_texto_mm=texto['folga_mm'],
                           traco_texto_mm=texto['traco_mm'], aviso_texto=texto['aviso'],
+                          contraste_texto=round(kit.contraste(COR_TEXTO, COR_BASE), 1),
+                          aviso_contraste=kit.aviso_contraste(COR_TEXTO, COR_BASE),
                           total_mm=[round((bbb.maxPoint.x - bbb.minPoint.x) * 10, 2),
                                     round((bbb.maxPoint.y - bbb.minPoint.y) * 10, 2),
                                     round((BASE_CAMADAS + (ESTILO_COR == 'relevo')

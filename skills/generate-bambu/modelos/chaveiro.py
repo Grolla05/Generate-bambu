@@ -117,6 +117,8 @@ def run(context):
     print(json.dumps(dict(peca='chaveiro', texto_mm=round(alt, 2),
                           bbox_texto_mm=texto['bbox_mm'], folga_texto_mm=texto['folga_mm'],
                           traco_texto_mm=texto['traco_mm'], aviso_texto=texto['aviso'],
+                          contraste_texto=round(kit.contraste(COR_TEXTO, COR_BASE), 1),
+                          aviso_contraste=kit.aviso_contraste(COR_TEXTO, COR_BASE),
                           total_mm=[LARGURA, ALTURA,
                                     round((BASE_CAMADAS + (ESTILO_COR == 'relevo')
                                            * RELEVO_CAMADAS) * CAMADA, 2)],

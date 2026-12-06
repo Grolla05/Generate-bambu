@@ -164,6 +164,8 @@ def run(context):
                           angulo_arco_graus=arco.get('angulo_graus'),
                           folga_arco_mm=arco.get('folga_mm'),
                           aviso_arco=arco.get('aviso'),
+                          contraste_texto=round(kit.contraste(COR_RELEVO, COR_BASE), 1),
+                          aviso_contraste=kit.aviso_contraste(COR_RELEVO, COR_BASE),
                           total_mm=[DIAMETRO, DIAMETRO,
                                     round((BASE_CAMADAS + BORDA_CAMADAS) * CAMADA, 2)],
                           apoio_copo='anel',
