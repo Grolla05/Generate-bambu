@@ -108,6 +108,7 @@ def run(context):
     app.activeViewport.fit()
     print(json.dumps(dict(peca='chaveiro', texto_mm=round(alt, 2),
                           bbox_texto_mm=texto['bbox_mm'], folga_texto_mm=texto['folga_mm'],
+                          traco_texto_mm=texto['traco_mm'], aviso_texto=texto['aviso'],
                           total_mm=[LARGURA, ALTURA,
                                     round((BASE_CAMADAS + RELEVO_CAMADAS) * CAMADA, 2)],
                           slots={1: COR_BASE, 2: COR_TEXTO}), ensure_ascii=False))

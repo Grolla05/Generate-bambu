@@ -115,6 +115,8 @@ def run(context):
     print(json.dumps(dict(peca='porta_copo', texto_mm=alt and round(alt, 2),
                           bbox_texto_mm=texto.get('bbox_mm'),
                           folga_texto_mm=texto.get('folga_mm'),
+                          traco_texto_mm=texto.get('traco_mm'),
+                          aviso_texto=texto.get('aviso'),
                           total_mm=[DIAMETRO, DIAMETRO,
                                     round((BASE_CAMADAS + RELEVO_CAMADAS) * CAMADA, 2)],
                           slots={1: COR_BASE, 2: COR_RELEVO}), ensure_ascii=False))

@@ -55,7 +55,11 @@ na primeira vez que usar uma delas, rode, valide e confira as vistas antes de mo
   (acento e descendente contam), limita a letra a `TEXTO_PROP_MAX` (60 %) da altura
   livre e centra pela forma, não pela linha de base. Para com erro abaixo de
   `TEXTO_MIN_MM` (6 mm, o mínimo de `fdm-a1.md` para relevo). O JSON traz
-  `bbox_texto_mm` e `folga_texto_mm` (sobra até a borda da área livre).
+  `bbox_texto_mm` e `folga_texto_mm` (sobra até a borda da área livre), mais
+  `traco_texto_mm` (perna da letra estimada pela tabela `TRACO_FONTE` do kit) e
+  `aviso_texto` quando o traço fica abaixo de 0,8 mm (Arial a 6 mm tem ~0,54 mm;
+  Arial Black, ~0,9). O aviso vai na mensagem do 1e; a medida de verdade, no 3MF, é
+  a do `scripts/validar.py`.
 - Na conferência, o Fusion com **Y para cima** mostra o topo da peça na vista
   `front`, não em `top`.
 
