@@ -9,6 +9,11 @@ Cantos de dentro arredondados: fillet vertical de RAIO_CANTO por fora antes do s
 divisórias, onde a sujeira junta.
 FUNDO_VAZADO = True abre uma grade de furos hexagonais no fundo de cada compartimento
 (gaveta leve, menos plástico), com fundo inteiro junto das paredes e divisórias.
+EMPILHAVEL = True faz a bandeja encaixar dentro da de baixo: os ENCAIXE_CAMADAS de baixo
+ficam recuados parede + FOLGA_PILHA por fora (entram na boca da bandeja de baixo) e sobem
+para a medida cheia num degrau a 45° (sem balanço na impressão); as divisórias param
+ENCAIXE_CAMADAS abaixo da borda, para o fundo da de cima não bater nelas. Pede
+RAIO_CANTO maior: o canto de dentro do degrau é RAIO_CANTO - parede - folga - parede.
 """
 import importlib
 import json
@@ -34,11 +39,15 @@ RAIO_FUNDO = 1.5       # fundo, pé e junta das divisórias (1 a 2 mm); 0 deslig
 FUNDO_VAZADO = False   # True: furos hexagonais no fundo de cada compartimento
 FURO_HEX = 6.0         # mm entre faces do hexágono
 BARRA_HEX = 2.0        # mm de plástico entre furos, 0,8 no mínimo
+EMPILHAVEL = False     # True: encaixa uma bandeja dentro da outra
+ENCAIXE_CAMADAS = 42   # 42 x 0,12 = 5,04 mm de degrau (o reto entra na de baixo)
+FOLGA_PILHA = 0.3      # por lado, entre o degrau e a boca da bandeja de baixo
 # ----------------------------------------------------------------------------
 
 HELPERS = r'<pasta da skill>/helpers'   # o agente troca pela pasta real da skill
 CAMADA = 0.12
 NB = adsk.fusion.FeatureOperations.NewBodyFeatureOperation
+TAPER_45 = '-45 deg'   # conicidade que estreita a extrusão para baixo (conferida no Fusion)
 JOIN = adsk.fusion.FeatureOperations.JoinFeatureOperation
 CUT = adsk.fusion.FeatureOperations.CutFeatureOperation
 
@@ -75,6 +84,17 @@ def run(context):
     kit = carregar_kit()
     raio_dentro = kit.checar_raio_canto(RAIO_CANTO, parede, min(COMPRIMENTO, LARGURA))
     kit.checar_raio_fundo(RAIO_FUNDO, raio_dentro)
+    degrau = parede + FOLGA_PILHA   # recuo do encaixe por fora: parede de baixo + folga
+    encaixe = ENCAIXE_CAMADAS * CAMADA
+    if EMPILHAVEL:
+        if encaixe < degrau + 2.0:
+            raise RuntimeError(f'encaixe de {encaixe:.2f} mm: o trecho reto (sem o degrau de '
+                               f'{degrau:.2f} mm a 45°) fica abaixo de 2 mm; aumente '
+                               'ENCAIXE_CAMADAS')
+        if encaixe >= ALTURA_CAMADAS * CAMADA / 2:
+            raise RuntimeError('encaixe passa de metade da altura: diminua ENCAIXE_CAMADAS')
+        # canto de fora do degrau tem RAIO_CANTO - degrau; o de dentro, menos a parede
+        kit.checar_raio_fundo(RAIO_FUNDO, kit.checar_raio_canto(RAIO_CANTO - degrau, parede))
     cm = kit.cm
     app, des, root = kit.documento_novo()
     VI = adsk.core.ValueInput
@@ -86,12 +106,41 @@ def run(context):
     up.add('parede', VI.createByString(f'{PAREDE_CAMADAS} * camada'), 'mm', 'parede e fundo')
 
     sk = root.sketches.add(root.xYConstructionPlane)
-    sk.sketchCurves.sketchLines.addCenterPointRectangle(
-        P(0, 0, 0), P(cm(COMPRIMENTO / 2), cm(LARGURA / 2), 0))
-    bandeja = ext.addSimple(sk.profiles.item(0), VI.createByString('altura'), NB).bodies.item(0)
+    if not EMPILHAVEL:
+        sk.sketchCurves.sketchLines.addCenterPointRectangle(
+            P(0, 0, 0), P(cm(COMPRIMENTO / 2), cm(LARGURA / 2), 0))
+        bandeja = ext.addSimple(sk.profiles.item(0), VI.createByString('altura'),
+                                NB).bodies.item(0)
+        # fillet vertical antes do shell: o shell herda, canto de dentro com raio - parede
+        kit.fillet_cantos(bandeja, RAIO_CANTO)
+    else:
+        up.add('encaixe', VI.createByString(f'{ENCAIXE_CAMADAS} * camada'), 'mm', 'degrau')
+        # miolo recuado da altura toda, medida cheia do degrau para cima e, entre os dois,
+        # 45° descendo do degrau (o shell abaixo herda tudo, cantos arredondados no sketch)
+        kit.retangulo_arredondado(sk, (0, 0), COMPRIMENTO / 2 - degrau, LARGURA / 2 - degrau,
+                                  RAIO_CANTO - degrau)
+        bandeja = ext.addSimple(sk.profiles.item(0), VI.createByString('altura'),
+                                NB).bodies.item(0)
+        plano_degrau = kit.plano_em(root, 'encaixe')
+        for distancia, conicidade in (('altura - encaixe', None), (f'{degrau} mm', TAPER_45)):
+            skd = root.sketches.add(plano_degrau)
+            kit.retangulo_arredondado(skd, (0, 0), COMPRIMENTO / 2, LARGURA / 2, RAIO_CANTO)
+            ei = ext.createInput(skd.profiles.item(0), JOIN)
+            if conicidade is None:
+                ei.setDistanceExtent(False, VI.createByString(distancia))
+            else:
+                ei.setOneSideExtent(
+                    adsk.fusion.DistanceExtentDefinition.create(VI.createByString(distancia)),
+                    adsk.fusion.ExtentDirections.NegativeExtentDirection,
+                    VI.createByString(conicidade))
+            ei.participantBodies = [bandeja]
+            ext.add(ei)
     bandeja.name = 'slot1_bandeja'
-    # fillet vertical antes do shell: o shell herda, canto de dentro com raio - parede
-    kit.fillet_cantos(bandeja, RAIO_CANTO)
+    # empilhável: cópia do bloco ainda maciço (o contorno de fora com o degrau) para aparar
+    # as divisórias, que vão até a parede de cima e furariam o degrau recuado embaixo
+    molde = None
+    if EMPILHAVEL and (COLUNAS > 1 or LINHAS > 1):
+        molde = root.features.copyPasteBodies.add(bandeja).bodies.item(0)
     topo = max(bandeja.faces, key=lambda f: f.centroid.z)
     faces = adsk.core.ObjectCollection.create()
     faces.add(topo)
@@ -115,13 +164,33 @@ def run(context):
         skd.sketchCurves.sketchLines.addCenterPointRectangle(
             P(cm(cx), cm(cy), 0), P(cm(qx), cm(qy), 0))
         di = ext.createInput(skd.profiles.item(0), JOIN)
-        di.setDistanceExtent(False, VI.createByString('altura - parede'))
+        di.setDistanceExtent(False, VI.createByString(
+            'altura - parede - encaixe' if EMPILHAVEL else 'altura - parede'))
         di.participantBodies = [bandeja]
         ext.add(di)
+    if molde is not None:
+        ferramenta = adsk.core.ObjectCollection.create()
+        ferramenta.add(molde)
+        ci = root.features.combineFeatures.createInput(bandeja, ferramenta)
+        ci.operation = adsk.fusion.FeatureOperations.IntersectFeatureOperation
+        root.features.combineFeatures.add(ci)
     # fundo × parede, fundo × divisória e divisória × parede: um fillet só
     kit.fillet_interno(bandeja, RAIO_FUNDO)
     # depois das divisórias: a boca de cada compartimento é um contorno só no topo
     kit.acabamento_topo(bandeja, ACABAMENTO_TOPO, ACABAMENTO_MM, None, parede)
+    if EMPILHAVEL and retangulos:   # divisória rebaixada: o topo dela fica abaixo da borda
+        z_div = ALTURA_CAMADAS * CAMADA - encaixe
+        concavas = {ed.entityToken for ed in kit.arestas_concavas(bandeja)}
+        topo_div = []
+        for ed in bandeja.edges:
+            bb = ed.boundingBox
+            if (abs(bb.minPoint.z * 10 - z_div) > 1e-3 or abs(bb.maxPoint.z * 10 - z_div) > 1e-3
+                    or ed.faces.count != 2 or ed.entityToken in concavas):
+                continue
+            n1, n2 = (f.evaluator.getNormalAtPoint(ed.pointOnEdge)[1] for f in ed.faces)
+            if n1.dotProduct(n2) < 0.985:   # aresta viva, não emenda de fillet
+                topo_div.append(ed)
+        kit.acabamento_arestas(bandeja, topo_div, ACABAMENTO_TOPO, ACABAMENTO_MM)
     grade = None
     if FUNDO_VAZADO:   # por último: chanfrar e arredondar com 180 furos leva ~30 s a mais
         passo_c, passo_l = 2 * meio_c / COLUNAS, 2 * meio_l / LINHAS
@@ -129,6 +198,8 @@ def run(context):
                    for i in range(COLUNAS) for j in range(LINHAS)]
         # furo começa depois do fillet do fundo, com 0,8 mm de fundo plano antes
         margem = max(kit.MARGEM_HEX, RAIO_FUNDO + kit.PAREDE_AVISO_MM)
+        if EMPILHAVEL:   # junto da parede o fundo encolhe o degrau
+            margem += degrau
         g = kit.grade_hex(bandeja, centros, (passo_c - parede, passo_l - parede), parede,
                           FURO_HEX, BARRA_HEX, margem)
         grade = {k: g[k] for k in ('furos', 'nx', 'ny', 'furo_mm', 'barra_mm', 'aberto_pct')}
@@ -139,5 +210,9 @@ def run(context):
                           compartimento_mm=[round(2 * meio_c / COLUNAS - parede, 1),
                                             round(2 * meio_l / LINHAS - parede, 1)],
                           fundo_vazado=grade,
+                          empilhavel=dict(encaixe_mm=round(encaixe, 2),
+                                          afunda_mm=round(encaixe - degrau + FOLGA_PILHA, 2),
+                                          divisoria_abaixo_da_borda_mm=round(encaixe, 2))
+                          if EMPILHAVEL else None,
                           total_mm=[COMPRIMENTO, LARGURA, round(ALTURA_CAMADAS * CAMADA, 2)],
                           slots={1: COR}), ensure_ascii=False))

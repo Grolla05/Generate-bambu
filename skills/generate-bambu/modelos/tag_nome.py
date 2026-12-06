@@ -3,7 +3,8 @@
 slot1 = placa, slot2 = nome (uma letra por corpo, todas slot2_). Mude só o bloco de
 parâmetros e rode o arquivo inteiro com fusion_mcp_execute (featureType "script"), com
 HELPERS apontando para a pasta helpers/ da skill. O nome encolhe até caber ao lado do
-rasgo; abaixo de TEXTO_MIN_MM o script para com erro.
+rasgo; abaixo de TEXTO_MIN_MM o script para com erro. O rasgo é a fenda da fita ou da
+alça, com as pontas em meia-lua: a fita corre sem enroscar nem gastar num canto vivo.
 """
 import importlib
 import json
@@ -18,7 +19,7 @@ NOME = 'Maria Clara'
 LARGURA = 85.0
 ALTURA = 45.0
 RAIO_CANTO = 6.0
-RASGO = (5.0, 22.0)    # largura x comprimento do rasgo da alça
+RASGO = (5.0, 22.0)    # largura x comprimento da fenda da fita (pontas redondas)
 MARGEM = 4.0
 BASE_CAMADAS = 25      # 25 x 0,12 = 3,00 mm
 RELEVO_CAMADAS = 7     # 7 x 0,12 = 0,84 mm
@@ -67,6 +68,8 @@ def carregar_kit():
 def run(context):
     if RASGO[1] > ALTURA - 2 * MARGEM:
         raise RuntimeError('o rasgo não cabe na altura da tag')
+    if RASGO[1] <= RASGO[0]:
+        raise RuntimeError('a fenda precisa ser mais comprida que larga')
 
     kit = carregar_kit()
     estilo = kit.estilo_da_face(ESTILO_COR, FACE_NA_MESA)   # na mesa, sempre embutido
@@ -84,7 +87,15 @@ def run(context):
     sk = root.sketches.add(root.xYConstructionPlane)
     R = sk.sketchCurves.sketchLines.addCenterPointRectangle
     R(P(0, 0, 0), P(cm(LARGURA / 2), cm(ALTURA / 2), 0))
-    R(P(cm(x_rasgo), 0, 0), P(cm(x_rasgo + RASGO[0] / 2), cm(RASGO[1] / 2), 0))
+    # fenda com as pontas em meia-lua
+    r, h = RASGO[0] / 2, RASGO[1] / 2 - RASGO[0] / 2
+    L = sk.sketchCurves.sketchLines.addByTwoPoints
+    A = sk.sketchCurves.sketchArcs.addByThreePoints
+    L(P(cm(x_rasgo - r), cm(-h), 0), P(cm(x_rasgo - r), cm(h), 0))
+    L(P(cm(x_rasgo + r), cm(-h), 0), P(cm(x_rasgo + r), cm(h), 0))
+    A(P(cm(x_rasgo - r), cm(h), 0), P(cm(x_rasgo), cm(h + r), 0), P(cm(x_rasgo + r), cm(h), 0))
+    A(P(cm(x_rasgo - r), cm(-h), 0), P(cm(x_rasgo), cm(-h - r), 0),
+      P(cm(x_rasgo + r), cm(-h), 0))
     base = ext.addSimple(kit.perfil_por_area(sk), VI.createByString('base'), NB).bodies.item(0)
     base.name = 'slot1_base'
 

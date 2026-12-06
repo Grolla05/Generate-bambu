@@ -395,6 +395,47 @@ def test_texturas_padrao_passam_nas_regras_do_kit():
                                      valor(org, "RAIO_FUNDO") + fusion_kit.PAREDE_AVISO_MM))
 
 
+def _param(codigo, nome):
+    """Valor de `nome` no bloco de parâmetros (a docstring cita os nomes no começo da linha)."""
+    bloco = codigo.split("\n# ---", 1)[1]
+    return ast.literal_eval(re.search(rf"^{nome} = ([^#\n]+)", bloco, re.MULTILINE)
+                            .group(1).strip())
+
+
+def test_medalha_ima_embutido_com_pausa_por_padrao():
+    """#71: o ímã cabe na espessura padrão e a pausa vai no JSON."""
+    import fusion_kit
+
+    codigo = _codigo(MODELOS / "medalha.py")
+    m = fusion_kit.medidas_ima(_param(codigo, "IMA"), _param(codigo, "BASE_CAMADAS") * 0.12,
+                               _param(codigo, "IMA_MODO"), _param(codigo, "IMA_PISO_CAMADAS"))
+    assert m["pausa_camada"]
+    assert "kit.bolsao_ima(" in codigo and "kit.texto_em_arco(" in codigo
+    assert "pausa_camada=" in codigo and "mensagem_ima=" in codigo
+    run = _funcao(codigo, "run")
+    assert run.index("kit.bolsao_ima(") < run.index("kit.chanfro_base(")
+
+
+def test_letreiro_impresso_deitado_e_recusa_pedaco_solto():
+    codigo = _codigo(MODELOS / "letreiro_pe.py")
+    assert _param(codigo, "MODO") in ("bolo", "mesa")
+    assert "lumps.count" in codigo, "pingo e acento soltos param com erro"
+    assert "addSimple(texto['texto'], VI.createByString('espessura'), NB)" in codigo
+
+
+def test_plaquinha_reclinada_ate_45_graus_e_duas_linhas():
+    codigo = _codigo(MODELOS / "plaquinha_mesa.py")
+    assert 0 < _param(codigo, "ANGULO") <= 45
+    assert "\n" in _param(codigo, "TEXTO")
+
+
+def test_lacunas_da_f11_ligadas_por_padrao():
+    """Chaveta e passagem de cabo saem por padrão; empilhar é opção (rebaixa divisórias)."""
+    assert _param(_codigo(MODELOS / "engrenagem.py"), "CHAVETA")[0] > 0
+    assert _param(_codigo(MODELOS / "suporte_celular.py"), "CABO") > 0
+    assert _param(_codigo(MODELOS / "organizador_gaveta.py"), "EMPILHAVEL") is False
+
+
 def test_vaso_reto_por_padrao_e_spline_da_issue_passa_no_balanco():
     """F6 (#68): spline, torção e modo vaso são opcionais; o padrão segue o vaso de antes."""
     import fusion_kit
