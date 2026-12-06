@@ -304,8 +304,30 @@ def run(context):
                   for r in des.analyzeInterference(des.createInterferenceInput(colecao))]
     if interf:
         erros.append(f'volumes sobrepostos: {interf}')
+    # peças separadas de slots diferentes na mesma altura: troca de cor por região
+    # em cada camada comum, a troca mais cara (fdm-a1.md)
+    def slot_de(b):
+        m = re.match(RE_SLOT, b.name)
+        return int(m.group(1)) if m else 0
+    trocas = {}
+    for i, a in enumerate(corpos if cam else []):
+        for b in corpos[i + 1:]:
+            sa, sb = slot_de(a), slot_de(b)
+            if not sa or not sb or sa == sb:
+                continue
+            A, B = a.boundingBox, b.boundingBox
+            separados = (A.maxPoint.x < B.minPoint.x - 1e-3 or B.maxPoint.x < A.minPoint.x - 1e-3
+                         or A.maxPoint.y < B.minPoint.y - 1e-3 or B.maxPoint.y < A.minPoint.y - 1e-3)
+            comum = min(A.maxPoint.z, B.maxPoint.z) - max(A.minPoint.z, B.minPoint.z)
+            if separados and comum > cam / 2:
+                par = f'slot{min(sa, sb)} x slot{max(sa, sb)}'
+                trocas[par] = max(trocas.get(par, 0), round(comum / cam))
+    for par, n in sorted(trocas.items()):
+        avisos.append(f'troca por região em {n} camadas ({par}): peças separadas na mesma '
+                      'altura; mesma cor ou duas placas economizam purga')
     print(json.dumps(dict(ok=not erros, erros=erros, avisos=avisos, corpos=out,
-                          total_mm=tudo, n_slots=len(cores), interferencias=interf),
+                          total_mm=tudo, n_slots=len(cores), interferencias=interf,
+                          trocas_por_regiao=trocas),
                      ensure_ascii=False))
 ```
 
@@ -313,6 +335,9 @@ Precisa dar `ok: true`. A lista `erros` diz o que corrigir, e `avisos` vai na me
 Corpo sem cor atribuída aparece como `Steel - Satin`, o padrão do Fusion, e cai em
 `erros`. Faces encostadas (camada de cor sobre a base) **não** contam como
 interferência; volume sobreposto conta, e é defeito: cor misturada na mesma região.
+Peças que não se tocam, de slots diferentes, na mesma faixa de altura (caixa e tampa
+lado a lado em duas cores) viram aviso `troca por região em N camadas`: diga o custo
+no 1e e sugira a mesma cor ou duas placas.
 
 ---
 

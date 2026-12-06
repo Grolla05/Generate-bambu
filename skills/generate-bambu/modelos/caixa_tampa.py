@@ -1,10 +1,13 @@
-"""Caixa com tampa de encaixe: dois corpos lado a lado na mesa, duas cores.
+"""Caixa com tampa de encaixe: dois corpos lado a lado na mesa, uma cor por padrão.
 
-slot1 = caixa (extrusão + shell aberto em cima), slot2 = tampa (placa + aba que
-entra na caixa com `folga`). A tampa sai deitada, com a aba para cima: vire-a
-depois de impressa. Mude só o bloco de parâmetros e rode o arquivo inteiro com
-fusion_mcp_execute (featureType "script"), com HELPERS apontando para a pasta
-helpers/ da skill. Cantos retos de propósito: com fillet na caixa, a aba
+slot1 = caixa (extrusão + shell aberto em cima) e tampa (placa + aba que entra na
+caixa com `folga`). Com COR_TAMPA diferente, a tampa vai para o slot2 e o JSON
+avisa o custo: as duas peças dividem as mesmas alturas, então toda camada da tampa
+(TAMPA_CAMADAS + ABA_CAMADAS, ~67) troca de filamento por região. Para duas cores
+sem esse custo, imprima caixa e tampa em placas separadas. A tampa sai deitada, com
+a aba para cima: vire-a depois de impressa. Mude só o bloco de parâmetros e rode
+o arquivo inteiro com fusion_mcp_execute (featureType "script"), com HELPERS
+apontando para a pasta helpers/ da skill. Cantos retos de propósito: com fillet na caixa, a aba
 precisaria do mesmo raio interno menos a folga.
 """
 import importlib
@@ -26,7 +29,7 @@ ABA_PAREDE = 1.6       # espessura da aba
 FOLGA = 0.2            # encaixe justo; 0,3 para solto (fdm-a1.md)
 VAO = 10.0             # distância entre caixa e tampa na mesa
 COR_CAIXA = '#34495e'
-COR_TAMPA = '#e67e22'
+COR_TAMPA = None       # None = cor da caixa (1 slot, sem troca); outra cor = slot2
 CHANFRO_BASE = 0.5     # aresta de baixo, contra o pé de elefante; 0 desliga
 # ----------------------------------------------------------------------------
 
@@ -62,6 +65,14 @@ def run(context):
     parede = PAREDE_CAMADAS * CAMADA
     if ABA_CAMADAS * CAMADA >= ALTURA_CAMADAS * CAMADA - parede:
         raise RuntimeError('a aba é mais alta que o vão interno da caixa')
+
+    cor_tampa = COR_TAMPA or COR_CAIXA
+    slot_tampa = 1 if cor_tampa.lower() == COR_CAIXA.lower() else 2
+    # lado a lado, a tampa inteira divide camadas com a caixa: cada uma troca de cor
+    camadas_com_troca = (TAMPA_CAMADAS + ABA_CAMADAS) if slot_tampa == 2 else 0
+    aviso = (f'{camadas_com_troca} camadas com troca de filamento (caixa e tampa lado a '
+             'lado em cores diferentes): use a mesma cor ou imprima em duas placas'
+             ) if camadas_com_troca else None
 
     kit = carregar_kit()
     cm = kit.cm
@@ -100,7 +111,7 @@ def run(context):
     sk2.sketchCurves.sketchLines.addCenterPointRectangle(
         P(cm(cx), 0, 0), P(cm(cx + COMPRIMENTO / 2), cm(LARGURA / 2), 0))
     tampa = ext.addSimple(sk2.profiles.item(0), VI.createByString('tampa'), NB).bodies.item(0)
-    tampa.name = 'slot2_tampa'
+    tampa.name = f'slot{slot_tampa}_tampa'
 
     # aba: anel retangular por dentro da parede da caixa, menos a folga
     meia_c = COMPRIMENTO / 2 - parede - FOLGA
@@ -116,7 +127,7 @@ def run(context):
     ext.add(ai)
     # a face de baixo da tampa é a de cima depois de montada: a mais vista
     kit.chanfro_base(tampa, CHANFRO_BASE, TAMPA_CAMADAS * CAMADA)
-    kit.colorir(tampa, COR_TAMPA)
+    kit.colorir(tampa, cor_tampa)
 
     app.activeViewport.fit()
     print(json.dumps(dict(peca='caixa_tampa',
@@ -124,4 +135,5 @@ def run(context):
                           aba_mm=[round(2 * meia_c, 2), round(2 * meia_l, 2)],
                           total_mm=[2 * COMPRIMENTO + VAO, LARGURA,
                                     round(ALTURA_CAMADAS * CAMADA, 2)],
-                          slots={1: COR_CAIXA, 2: COR_TAMPA}), ensure_ascii=False))
+                          camadas_com_troca=camadas_com_troca, aviso=aviso,
+                          slots={1: COR_CAIXA, slot_tampa: cor_tampa}), ensure_ascii=False))

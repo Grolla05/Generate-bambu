@@ -26,7 +26,7 @@ na primeira vez que usar uma delas, rode, valide e confira as vistas antes de mo
 | `porta_copo.py` | disco Ø90 com borda e texto em relevo | 1 disco, 2 borda + texto | `DIAMETRO`, `TEXTO`, `BORDA`, `CHANFRO_BASE` | chanfro só na aresta de baixo, antes do relevo |
 | `placa_texto.py` | letreiro 150 × 50 mm com moldura | 1 placa, 2 moldura, 3 texto se a cor for outra | `TEXTO`, `LARGURA`, `ALTURA`, `COR_TEXTO` | texto que transborda a caixa do `setAsMultiLine`; slot do texto segue a cor |
 | `vaso.py` | vaso de revolução, 80 mm | 1 vaso | `ALTURA_CAMADAS`, `RAIO_BASE`, `RAIO_TOPO`, `PAREDE` | Y do sketch é −Z no plano XZ; recusa parede acima de 45° |
-| `caixa_tampa.py` | caixa 80 × 60 × 40 mm e tampa de encaixe | 1 caixa, 2 tampa | `COMPRIMENTO`, `LARGURA`, `ALTURA_CAMADAS`, `FOLGA` | aba da tampa por dentro da parede menos a `folga`; peças lado a lado na mesa |
+| `caixa_tampa.py` | caixa 80 × 60 × 40 mm e tampa de encaixe | 1 caixa e tampa; 2 tampa se `COR_TAMPA` for outra | `COMPRIMENTO`, `LARGURA`, `ALTURA_CAMADAS`, `FOLGA`, `COR_TAMPA` | aba da tampa por dentro da parede menos a `folga`; duas cores lado a lado avisam ~67 camadas com troca |
 | `engrenagem.py` | engrenagem reta, módulo 2, 20 dentes | 1 engrenagem | `MODULO`, `DENTES`, `FURO`, `ESPESSURA_CAMADAS` | evolvente amostrada ponto a ponto; recusa módulo < 1 mm e furo que come o pé do dente |
 | `suporte_celular.py` | suporte de mesa, encosto a 65° | 1 suporte | `ANGULO`, `ENCOSTO`, `APOIO`, `LARGURA_CAMADAS` | impresso de lado (sem balanço); recusa encosto que passa da base e tomba |
 | `tag_nome.py` | tag de mala 85 × 45 mm com rasgo da alça | 1 placa, 2 nome | `NOME`, `LARGURA`, `ALTURA`, `RASGO` | fillet só nos cantos de fora; nome encolhe até caber ao lado do rasgo |
@@ -49,7 +49,7 @@ na primeira vez que usar uma delas, rode, valide e confira as vistas antes de mo
 - Medidas em **mm** no bloco de parâmetros; o script converte para centímetro.
 - Altura nunca entra solta: é `*_CAMADAS`, multiplicada por 0,12 mm.
 - Uma cor por slot. Mudar a cor de um elemento para outra já usada move o corpo de
-  slot só onde o script prevê (`placa_texto.py`); nos outros, mantenha as cores
+  slot só onde o script prevê (`placa_texto.py`, `caixa_tampa.py`); nos outros, mantenha as cores
   diferentes por slot.
 - Texto: `kit.texto_que_cabe()` mede a bounding box na **largura e na altura real**
   (acento e descendente contam), limita a letra a `TEXTO_PROP_MAX` (60 %) da altura
