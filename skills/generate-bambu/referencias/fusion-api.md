@@ -663,6 +663,66 @@ cantilever. Pedem geometria fora do plano XY e conferência na impressão real.
 
 ---
 
+## Texturas de superfície: nervuras, canais, facetado, grade hexagonal, recartilhado
+
+A peça deixa de ser chapa lisa com uma linha do `helpers/fusion_kit.py`. Cada textura tem
+uma função pura que confere as medidas antes de tocar no Fusion (`medidas_nervuras`,
+`perfil_nervura`, `secoes_facetado`, `medidas_grade_hex`, `medidas_recartilhado`) e uma
+função do Fusion que mexe só no corpo dado.
+
+**Fusion lento:** padrão com muita cópia trava o Fusion e deixa a malha do 3MF pesada.
+Todo padrão passa por `kit.checar_instancias` (no máximo `INSTANCIAS_MAX = 96` cópias) e
+usa `patternComputeOption` `'identico'`: cada cópia repete a primeira sem recalcular a
+interseção. Use `'ajustar'` só se uma cópia terminar diferente da semente (borda irregular).
+
+**Parede:** corte que entra na parede passa por `kit.parede_que_sobra` e nunca deixa menos
+de 0,8 mm (`PAREDE_AVISO_MM`, o slicer apaga abaixo disso). Nervura em relevo e facetado
+só somam plástico: a parede fica inteira (o facetado recua 0,1 mm para não encostar
+tangente). A conta é na horizontal, como o slicer fatia; na perpendicular de parede
+inclinada sai um pouco menos (canal de 0,8 em parede de 1,6 a 7,5°: 0,79 medido no
+Fusion). Por isso o vaso usa `NERVURA_PROF = 0.6` por padrão, que deixa 1,0 mm.
+
+Conferido no Fusion em 06/12/2026, com os parâmetros padrão: vaso liso 1,8 s, nervuras
+2,4 s, canais 2,2 s, facetado 3,3 s; organizador com 180 furos 4,3 s; botão Ø30
+recartilhado (48 V) 0,3 s. Todos `ok: true` na validação.
+
+```python
+# vaso: o trecho reto do corpo, do pé até uma parede abaixo da boca (raio, z em mm)
+m = kit.medidas_nervuras(24, 2.0, 0.8, r_min, PAREDE, 'canal')    # recusa parede < 0,8
+secao = kit.perfil_nervura(r0, z0, r1, z1, 0.8, 'canal')           # teto do canal a 45°
+kit.nervuras(vaso, secao, 24, 2.0, 'canal')                        # extrusão + padrão
+f = kit.secoes_facetado(r0, z0, r1, z1, 8, PAREDE)                 # saia e quina a 45°
+kit.facetado(vaso, f['secoes'], 8, f['nucleo'])                    # lofts + combine
+# fundo vazado: uma área por compartimento, por último (depois do acabamento)
+kit.grade_hex(bandeja, centros, (larg, prof), parede, 6.0, 2.0)
+# botão ou tampa cilíndrica: V de 90°, 0,6 mm, 48 cortes
+kit.recartilhado(botao, 48, 0.6, 90.0, parede_mm=None)
+```
+
+| Textura | Como é feita | Regra que o kit cobra | Uso |
+|---|---|---|---|
+| Nervuras | seção no plano XZ, extrusão simétrica somada, `circularPatternFeatures` | largura e vão ≥ 0,8 mm; rampa de baixo a 45° (sem balanço) | `vaso.py`, `TEXTURA = 'nervuras'` |
+| Canais | a mesma seção cortando a parede | parede atrás ≥ 0,8 mm; teto a 45° | `vaso.py`, `TEXTURA = 'canais'` |
+| Facetado | lofts entre polígonos (saia, corpo, telhado), núcleo cônico cortado, `combineFeatures` na peça | 5 a 36 lados; quina ≤ 45° da vertical; face tangente à parede | `vaso.py`, `TEXTURA = 'facetado'` |
+| Grade hexagonal | furo em colmeia (par de sementes A e B por área), `rectangularPatternFeatures` | barra e margem ≥ 0,8 mm; furo ≥ 1,6 mm | `organizador_gaveta.py`, `FUNDO_VAZADO = True` |
+| Recartilhado | triângulo do V no plano da base, corte em toda a altura, padrão circular | boca do V ≥ 0,8 mm e ≤ passo; parede atrás ≥ 0,8 mm em peça oca | tampa ou botão cilíndrico |
+
+**Ordem:** base → shell → `chanfro_base` → `acabamento_topo` → textura → relevo de cor.
+Com a textura antes, o chanfro e o fillet percorrem centenas de arestas a mais: no
+organizador com 180 furos, 34 s em vez de ~5 s. Por isso a borda dos furos da grade na
+mesa fica sem chanfro, e a validação 1c avisa `N aresta(s) de baixo sem chanfro`: aviso
+esperado, diga no 1e (o pé de elefante só estreita a primeira camada do furo).
+
+**Pegadinhas:** a seção da nervura sai pelo `modelToSketchSpace` (no plano XZ o y do
+sketch é o −z do mundo). No facetado, a capa é um corpo novo: sem o núcleo cortado ela
+encheria o lado de dentro do vaso. No vaso, rode a validação com `CURVA = True` (a boca
+arredondada).
+
+Fora por enquanto: borda decorativa na placa (moldura dupla, canto recortado) e textura
+na tampa da `caixa_tampa.py`.
+
+---
+
 ## Placa de calibração
 
 Uma vez, antes de confiar nas medidas de encaixe. ~12 g, ~40 min.

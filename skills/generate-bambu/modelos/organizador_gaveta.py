@@ -7,6 +7,8 @@ acima dos 0,8 mm de fdm-a1.md); cada divisória é uma extrusão própria somada
 Cantos de dentro arredondados: fillet vertical de RAIO_CANTO por fora antes do shell
 (canto de dentro com RAIO_CANTO - parede) e RAIO_FUNDO no fundo, no pé e na junta das
 divisórias, onde a sujeira junta.
+FUNDO_VAZADO = True abre uma grade de furos hexagonais no fundo de cada compartimento
+(gaveta leve, menos plástico), com fundo inteiro junto das paredes e divisórias.
 """
 import importlib
 import json
@@ -29,6 +31,9 @@ ACABAMENTO_TOPO = 'fillet'  # aresta de cima: 'fillet', 'chanfro' ou 'nenhum'
 ACABAMENTO_MM = 0.6    # na borda e nas divisórias; menor que meia parede
 RAIO_CANTO = 4.0       # canto vertical por fora; maior que a parede; 0 = canto vivo
 RAIO_FUNDO = 1.5       # fundo, pé e junta das divisórias (1 a 2 mm); 0 desliga
+FUNDO_VAZADO = False   # True: furos hexagonais no fundo de cada compartimento
+FURO_HEX = 6.0         # mm entre faces do hexágono
+BARRA_HEX = 2.0        # mm de plástico entre furos, 0,8 no mínimo
 # ----------------------------------------------------------------------------
 
 HELPERS = r'<pasta da skill>/helpers'   # o agente troca pela pasta real da skill
@@ -93,11 +98,11 @@ def run(context):
     si = root.features.shellFeatures.createInput(faces, False)
     si.insideThickness = VI.createByString('parede')
     root.features.shellFeatures.add(si)
+    meio_c, meio_l = COMPRIMENTO / 2 - parede, LARGURA / 2 - parede
     kit.chanfro_base(bandeja, CHANFRO_BASE, parede)
 
     # divisórias: do fundo (z = parede) até a borda, uma extrusão por divisória
     plano = kit.plano_em(root, 'parede')
-    meio_c, meio_l = COMPRIMENTO / 2 - parede, LARGURA / 2 - parede
     retangulos = []
     for i in range(1, COLUNAS):
         x = -meio_c + 2 * meio_c * i / COLUNAS
@@ -117,11 +122,22 @@ def run(context):
     kit.fillet_interno(bandeja, RAIO_FUNDO)
     # depois das divisórias: a boca de cada compartimento é um contorno só no topo
     kit.acabamento_topo(bandeja, ACABAMENTO_TOPO, ACABAMENTO_MM, None, parede)
+    grade = None
+    if FUNDO_VAZADO:   # por último: chanfrar e arredondar com 180 furos leva ~30 s a mais
+        passo_c, passo_l = 2 * meio_c / COLUNAS, 2 * meio_l / LINHAS
+        centros = [(-meio_c + (i + 0.5) * passo_c, -meio_l + (j + 0.5) * passo_l)
+                   for i in range(COLUNAS) for j in range(LINHAS)]
+        # furo começa depois do fillet do fundo, com 0,8 mm de fundo plano antes
+        margem = max(kit.MARGEM_HEX, RAIO_FUNDO + kit.PAREDE_AVISO_MM)
+        g = kit.grade_hex(bandeja, centros, (passo_c - parede, passo_l - parede), parede,
+                          FURO_HEX, BARRA_HEX, margem)
+        grade = {k: g[k] for k in ('furos', 'nx', 'ny', 'furo_mm', 'barra_mm', 'aberto_pct')}
     kit.colorir(bandeja, COR)
 
     app.activeViewport.fit()
     print(json.dumps(dict(peca='organizador_gaveta', divisorias=len(retangulos),
                           compartimento_mm=[round(2 * meio_c / COLUNAS - parede, 1),
                                             round(2 * meio_l / LINHAS - parede, 1)],
+                          fundo_vazado=grade,
                           total_mm=[COMPRIMENTO, LARGURA, round(ALTURA_CAMADAS * CAMADA, 2)],
                           slots={1: COR}), ensure_ascii=False))

@@ -561,3 +561,168 @@ def test_arco_recusa_lado_desconhecido():
 
 def test_arco_maximo_nao_deita_a_letra():
     assert 90 <= kit.ARCO_MAX <= 180
+
+
+# --- texturas de superfície (F5) ---------------------------------------------
+
+def test_instancias_dentro_do_limite():
+    assert kit.checar_instancias(24) == 24
+    assert kit.checar_instancias(kit.INSTANCIAS_MAX) == kit.INSTANCIAS_MAX
+
+
+@pytest.mark.parametrize("ruim", [0, -3, 2.5, True, kit.INSTANCIAS_MAX + 1])
+def test_instancias_fora_do_limite_sao_recusadas(ruim):
+    with pytest.raises(ValueError):
+        kit.checar_instancias(ruim)
+
+
+def test_parede_que_sobra_aceita_o_limite_e_recusa_abaixo():
+    assert kit.parede_que_sobra(1.6, 0.8) == pytest.approx(kit.PAREDE_AVISO_MM)
+    with pytest.raises(ValueError, match="0.8 mm"):
+        kit.parede_que_sobra(1.6, 0.81)
+    with pytest.raises(ValueError):
+        kit.parede_que_sobra(1.6, -0.1)
+
+
+def test_canal_nao_deixa_parede_abaixo_de_0_8():
+    m = kit.medidas_nervuras(24, 2.0, 0.8, 30.0, 1.6, "canal")
+    assert m["parede_min_mm"] >= kit.PAREDE_AVISO_MM - 1e-9
+    with pytest.raises(ValueError, match="parede"):
+        kit.medidas_nervuras(24, 2.0, 1.0, 30.0, 1.6, "canal")
+
+
+def test_nervura_em_relevo_nao_come_a_parede_e_cola_sem_atravessar():
+    m = kit.medidas_nervuras(24, 2.0, 1.5, 30.0, 1.6, "relevo")
+    assert m["parede_min_mm"] == 1.6
+    assert 0 < m["sobreposicao_mm"] < 1.6
+
+
+@pytest.mark.parametrize(("n", "largura"), [(24, 0.6), (120, 1.0), (60, 2.5)])
+def test_nervura_fina_ou_encostada_e_recusada(n, largura):
+    with pytest.raises(ValueError):
+        kit.medidas_nervuras(n, largura, 0.8, 30.0, 1.6)
+
+
+def _inclinacoes(pontos):
+    """Ângulo da vertical de cada lado do polígono (r, z) que não é horizontal."""
+    angulos = []
+    for (ra, za), (rb, zb) in zip(pontos, pontos[1:] + pontos[:1], strict=True):
+        if abs(zb - za) > 1e-9:
+            angulos.append(math.degrees(math.atan2(abs(rb - ra), abs(zb - za))))
+    return angulos
+
+
+def test_nervura_em_relevo_sobe_da_parede_a_45_graus():
+    pts = kit.perfil_nervura(30.0, 5.0, 40.0, 77.0, 0.8, "relevo", 0.5)
+    (r_a, z_a), (r_b, z_b) = pts[1], pts[2]
+    assert z_b > z_a and math.degrees(math.atan2(r_b - r_a, z_b - z_a)) <= 45 + 1e-6
+    assert max(r for r, _ in pts) == pytest.approx(40.8)
+    assert pts[0][0] == pytest.approx(29.5)      # entra 0,5 na parede
+
+
+def test_canal_tem_teto_a_45_graus_e_fundo_na_profundidade():
+    pts = kit.perfil_nervura(30.0, 5.0, 40.0, 77.0, 0.6, "canal")
+    assert min(r for r, _ in pts[:1]) == pytest.approx(29.4)
+    assert all(a <= 45 + 1e-6 for a in _inclinacoes(pts))
+
+
+def test_perfil_nervura_recusa_trecho_curto_e_parede_deitada():
+    with pytest.raises(ValueError):
+        kit.perfil_nervura(30.0, 5.0, 30.5, 5.5, 0.8)
+    with pytest.raises(ValueError):
+        kit.perfil_nervura(30.0, 5.0, 50.0, 15.0, 0.8)
+
+
+def test_facetado_so_soma_plastico_e_a_quina_nao_pede_suporte():
+    f = kit.secoes_facetado(30.0, 4.0, 40.0, 77.6, 8, 1.6)
+    c = math.cos(math.pi / 8)
+    (z0, a0), (zj, aj), (zk, ak), (z1, a1) = f["secoes"]
+    assert z0 == 4.0 and z1 == 77.6 and z0 < zj < zk < z1
+    r = lambda z: 30.0 + 10.0 * (z - 4.0) / 73.6     # noqa: E731
+    # face a RECUO_FACETA da parede no corpo: parede mínima é a parede menos o recuo
+    assert aj == pytest.approx(r(zj) - kit.RECUO_FACETA)
+    assert f["parede_min_mm"] == pytest.approx(1.6 - kit.RECUO_FACETA)
+    # saia: quina cresce no máximo 1 mm por mm e começa dentro da parede
+    assert (aj - a0) / c <= (zj - z0) + 1e-6
+    assert a0 / c < r(z0) and a1 / c < r(z1)
+    assert f["canto_graus"] < 45
+    # núcleo no meio da parede: a capa não enche o lado de dentro
+    for z, raio in f["nucleo"]:
+        assert r(z) - 1.6 < raio < r(z) - kit.RECUO_FACETA
+
+
+@pytest.mark.parametrize("lados", [4, 37, 8.0])
+def test_facetado_recusa_lados_fora_da_faixa(lados):
+    with pytest.raises(ValueError):
+        kit.secoes_facetado(30.0, 4.0, 40.0, 77.6, lados, 1.6)
+
+
+def test_facetado_recusa_parede_fina_e_trecho_curto():
+    with pytest.raises(ValueError, match="parede"):
+        kit.secoes_facetado(30.0, 4.0, 40.0, 77.6, 8, 0.85)
+    with pytest.raises(ValueError, match="curto"):
+        kit.secoes_facetado(30.0, 4.0, 30.5, 9.0, 6, 1.6)
+
+
+def test_grade_hex_cabe_na_area_com_margem_e_barra():
+    m = kit.medidas_grade_hex(47.4, 47.0, 6.0, 2.0, 2.0)
+    largura = 2 * 6.0 / math.sqrt(3)
+    # A e B, todas as cópias, ficam dentro da área menos a margem
+    ox, oy = m["origem_mm"]
+    xs = [ox + i * m["passo_x_mm"] + d for i in range(m["nx"]) for d in (0, m["passo_x_mm"] / 2)]
+    ys = [oy + j * m["passo_y_mm"] + d for j in range(m["ny"]) for d in (0, m["passo_y_mm"] / 2)]
+    assert min(xs) - largura / 2 >= -47.4 / 2 + 2.0 - 1e-6
+    assert max(xs) + largura / 2 <= 47.4 / 2 - 2.0 + 1e-6
+    assert min(ys) - 3.0 >= -47.0 / 2 + 2.0 - 1e-6
+    assert max(ys) + 3.0 <= 47.0 / 2 - 2.0 + 1e-6
+    # vizinho de face a face (vertical e diagonal) a furo + barra: sobra a barra
+    assert m["passo_y_mm"] - 6.0 == pytest.approx(2.0)
+    diagonal = math.hypot(m["passo_x_mm"] / 2, m["passo_y_mm"] / 2)
+    assert diagonal - 6.0 == pytest.approx(2.0, abs=1e-4)
+    assert m["furos"] == 2 * m["instancias"] == 2 * m["nx"] * m["ny"]
+    assert 0 < m["aberto_pct"] < 100
+
+
+@pytest.mark.parametrize(("kw", "erro"), [
+    (dict(barra_mm=0.6), "barra"), (dict(margem_mm=0.5), "margem"),
+    (dict(furo_mm=1.0), "furo"), (dict(furo_mm=40.0), "pequena"),
+    (dict(furo_mm=2.0, barra_mm=0.8, maximo=10), "limite"),
+])
+def test_grade_hex_recusa_fino_grande_e_demais(kw, erro):
+    with pytest.raises(ValueError, match=erro):
+        kit.medidas_grade_hex(47.4, 47.0, **kw)
+
+
+def test_recartilhado_v_de_90_e_passo():
+    m = kit.medidas_recartilhado(15.0, 48, 0.6, 90.0)
+    assert m["abertura_mm"] == pytest.approx(1.2)
+    assert m["passo_mm"] == pytest.approx(2 * math.pi * 15 / 48, abs=0.01)
+    assert m["parede_min_mm"] is None
+
+
+@pytest.mark.parametrize(("args", "erro"), [
+    ((15.0, 48, 0.3, 90.0), "boca"),          # V estreito: o bico fecha
+    ((15.0, 96, 0.6, 90.0), "passo"),         # cortes se comendo
+    ((15.0, 48, 0.6, 150.0), "use de"),
+    ((15.0, 200, 0.6, 90.0), "limite"),
+])
+def test_recartilhado_recusa_v_fino_cortes_demais(args, erro):
+    with pytest.raises(ValueError, match=erro):
+        kit.medidas_recartilhado(*args)
+
+
+def test_recartilhado_em_tampa_oca_respeita_a_parede():
+    assert kit.medidas_recartilhado(20.0, 40, 0.6, 90.0, 1.6)["parede_min_mm"] == 1.0
+    with pytest.raises(ValueError, match="parede"):
+        kit.medidas_recartilhado(20.0, 40, 0.6, 90.0, 1.2)
+
+
+def test_texturas_usam_compute_option_e_limitam_instancias():
+    for nome in ("nervuras", "grade_hex", "recartilhado"):
+        arvore = ast.parse(FONTE)
+        no = next(n for n in arvore.body if isinstance(n, ast.FunctionDef) and n.name == nome)
+        codigo = ast.get_source_segment(FONTE, no)
+        assert "checar_instancias" in codigo or "medidas_" in codigo, nome
+    assert "patternComputeOption" in FONTE
+    with pytest.raises(ValueError):
+        kit._checar_compute("rapido")

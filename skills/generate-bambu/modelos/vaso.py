@@ -10,6 +10,10 @@ do corpo, com degrau a 45°), parede reta até a boca, boca arredondada (meia-ca
 com meia parede de raio), canto piso/parede em arco e furo de drenagem opcional
 no centro do piso. Trecho do perfil inclinado mais de 45° da vertical pede
 suporte, e o script recusa.
+
+Textura (TEXTURA) no corpo, entre o pé e a boca: 'nervuras' em relevo ou 'canais'
+cortados, em padrão circular, ou 'facetado' (polígono de FACETAS lados por fora, que
+só soma plástico). Canal não deixa a parede abaixo de 0,8 mm; o kit recusa.
 """
 import importlib
 import json
@@ -32,6 +36,11 @@ RAIO_CANTO = 1.5       # arco no canto interno piso/parede; encolhe se não coub
 DRENO_MM = 0.0         # diâmetro do furo de drenagem no piso; 0 desliga
 COR = '#c0392b'
 CHANFRO_BASE = 0.5     # aresta de baixo, contra o pé de elefante; 0 desliga
+TEXTURA = 'lisa'       # 'lisa', 'nervuras' (relevo), 'canais' (corte) ou 'facetado'
+NERVURAS = 24          # nervuras ou canais ao redor (até kit.INSTANCIAS_MAX)
+NERVURA_LARGURA = 2.0  # largura de cada nervura ou canal, 0,8 no mínimo
+NERVURA_PROF = 0.6     # quanto sai da parede, ou entra nela: canal deixa >= 0,8 mm
+FACETAS = 8            # lados do facetado, de 5 a 36
 # ----------------------------------------------------------------------------
 
 HELPERS = r'<pasta da skill>/helpers'   # o agente troca pela pasta real da skill
@@ -141,6 +150,20 @@ def run(context):
 
     kit = carregar_kit()
     cm = kit.cm
+    # textura no corpo: do pé (mais 1 mm) até uma parede abaixo da boca arredondada
+    if TEXTURA not in kit.TEXTURAS_VASO:
+        raise RuntimeError(f'TEXTURA {TEXTURA!r}: use uma de {kit.TEXTURAS_VASO}')
+    z_t0, z_t1 = z_corpo + 1.0, z_boca - PAREDE
+    textura = dict(tipo=TEXTURA)
+    if TEXTURA in ('nervuras', 'canais'):
+        modo = 'relevo' if TEXTURA == 'nervuras' else 'canal'
+        textura.update(kit.medidas_nervuras(NERVURAS, NERVURA_LARGURA, NERVURA_PROF,
+                                            min(r_ext(z_t0), r_ext(z_t1)), PAREDE, modo))
+        secao = kit.perfil_nervura(r_ext(z_t0), z_t0, r_ext(z_t1), z_t1, NERVURA_PROF, modo,
+                                   textura['sobreposicao_mm'])
+    elif TEXTURA == 'facetado':
+        textura.update(kit.secoes_facetado(r_ext(z_corpo), z_corpo, r_ext(z_t1), z_t1,
+                                           FACETAS, PAREDE))
     app, des, root = kit.documento_novo()
     VI = adsk.core.ValueInput
     P = adsk.core.Point3D.create
@@ -182,6 +205,10 @@ def run(context):
     vaso = rv.add(ri).bodies.item(0)
     vaso.name = 'slot1_vaso'
     kit.chanfro_base(vaso, CHANFRO_BASE, piso)
+    if TEXTURA in ('nervuras', 'canais'):
+        kit.nervuras(vaso, secao, NERVURAS, NERVURA_LARGURA, textura['modo'])
+    elif TEXTURA == 'facetado':
+        kit.facetado(vaso, textura['secoes'], FACETAS, textura['nucleo'])
     kit.colorir(vaso, COR)
 
     bb = vaso.boundingBox
@@ -195,6 +222,6 @@ def run(context):
                           inclinacao_max_graus=round(inclinacao, 1),
                           pe_mm=dict(altura=round(pe, 2), recuo=PE_RECUO),
                           canto_mm=round(canto, 2), boca_raio_mm=PAREDE / 2,
-                          dreno_mm=DRENO_MM,
+                          dreno_mm=DRENO_MM, textura=textura,
                           total_mm=[largura, largura, round(altura, 2)],
                           slots={1: COR}), ensure_ascii=False))
