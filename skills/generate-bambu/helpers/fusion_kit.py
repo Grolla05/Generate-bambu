@@ -105,6 +105,39 @@ def nome_da_cor(hexcor):
     return 'cor_' + hexcor.lower()
 
 
+# acabamento das arestas de cima (A1): aresta viva corta a mão, lasca e marca as camadas
+ACABAMENTOS = ('fillet', 'chanfro', 'nenhum')
+ACABAMENTO_TOPO = 'fillet'
+ACABAMENTO_MM = 0.8   # fillet 0,5 a 1 mm; chanfro 0,4 a 0,6 mm
+ACABAMENTO_MAX = 1.5
+
+
+def checar_acabamento(modo, mm, margem_mm=None, espessura_mm=None):
+    """Tamanho efetivo do acabamento de topo em mm (0 = nada a fazer).
+
+    `modo` é 'fillet', 'chanfro' ou 'nenhum'; 'nenhum' ou `mm = 0` desligam.
+    `margem_mm` é a distância da beira do topo até o relevo mais próximo (RECUO,
+    MARGEM): o acabamento ocupa `mm` dessa faixa, então precisa ser MENOR que ela,
+    senão o relevo fica pendurado sobre a curva. `espessura_mm` é a medida mais fina
+    que o acabamento come (altura da placa, parede da caixa): como `checar_chanfro`,
+    recusa comer metade dela.
+    """
+    if modo not in ACABAMENTOS:
+        raise ValueError(f'ACABAMENTO_TOPO {modo!r}: use um de {", ".join(ACABAMENTOS)}')
+    if modo == 'nenhum' or mm == 0:
+        return 0
+    if mm < 0 or mm > ACABAMENTO_MAX:
+        raise ValueError(f'{modo} de topo {mm} mm fora de 0 a {ACABAMENTO_MAX} mm')
+    if margem_mm is not None and mm >= margem_mm:
+        raise ValueError(f'{modo} de topo de {mm} mm não cabe na margem de {margem_mm} mm até '
+                         'o relevo: o relevo ficaria pendurado sobre a curva; diminua '
+                         'ACABAMENTO_MM ou aumente a margem (RECUO/MARGEM)')
+    if espessura_mm is not None and mm >= espessura_mm / 2:
+        raise ValueError(f'{modo} de topo de {mm} mm come metade da espessura de '
+                         f'{espessura_mm} mm')
+    return mm
+
+
 # conferência visual (1d): de onde a câmera olha, nas coordenadas do MODELO (z = altura
 # da peça), e qual eixo aponta para cima na imagem; não depende de o Fusion estar em
 # Y ou Z para cima, ao contrário das vistas com nome do screenshot
@@ -270,6 +303,44 @@ def chanfro_base(body, mm=CHANFRO_BASE, espessura_mm=None):
     ci.chamferEdgeSets.addEqualDistanceChamferEdgeSet(
         arestas, adsk.core.ValueInput.createByString(f'{mm} mm'), True)
     return feats.add(ci)
+
+
+def arestas_do_topo(body):
+    """Arestas inteiras no plano de cima do corpo (z máximo): contorno, furo e rasgo."""
+    z = body.boundingBox.maxPoint.z
+    arestas = adsk.core.ObjectCollection.create()
+    for ed in body.edges:
+        bb = ed.boundingBox
+        if abs(bb.minPoint.z - z) < 1e-6 and abs(bb.maxPoint.z - z) < 1e-6:
+            arestas.add(ed)
+    return arestas
+
+
+def acabamento_topo(body, modo=ACABAMENTO_TOPO, mm=ACABAMENTO_MM, margem_mm=None,
+                    espessura_mm=None):
+    """Fillet ou chanfro nas arestas do topo de `body` (aresta viva corta e lasca).
+
+    Chame depois do fillet vertical, do shell e de `chanfro_base`, e ANTES de
+    qualquer relevo ou camada de cor por cima: depois, o relevo pode ficar
+    pendurado sobre a curva. `margem_mm` é a distância da beira até o relevo e
+    `espessura_mm`, a medida mais fina comida (ver `checar_acabamento`). 'nenhum' ou
+    `mm = 0` não fazem nada. Devolve a feature (ou None).
+    """
+    mm = checar_acabamento(modo, mm, margem_mm, espessura_mm)
+    if not mm:
+        return None
+    arestas = arestas_do_topo(body)
+    if arestas.count == 0:
+        raise RuntimeError(f'{body.name}: nenhuma aresta no topo para o acabamento')
+    feats = body.parentComponent.features
+    valor = adsk.core.ValueInput.createByString(f'{mm} mm')
+    if modo == 'fillet':
+        fi = feats.filletFeatures.createInput()
+        fi.edgeSetInputs.addConstantRadiusEdgeSet(arestas, valor, True)
+        return feats.filletFeatures.add(fi)
+    ci = feats.chamferFeatures.createInput2()
+    ci.chamferEdgeSets.addEqualDistanceChamferEdgeSet(arestas, valor, True)
+    return feats.chamferFeatures.add(ci)
 
 
 def texto_que_cabe(sk, texto, area, fonte, prop_max=PROP_TEXTO):
@@ -463,3 +534,372 @@ def contorno_offset(root, perfis, offset_mm, raio_canto=0.0):
     for corpo in corpos:
         root.features.removeFeatures.add(corpo)
     return sk, pontos
+
+
+# --- encaixes prontos (F9) --------------------------------------------------
+# Ímã, porca, inserto a quente, furo escareado, pendurador e pino de alinhamento
+# numa linha cada. As medidas são puras e testadas; as funções do Fusion só
+# desenham o que elas devolvem. Folgas de `fdm-a1.md`, alturas em camadas inteiras.
+# A camada da pausa conta a primeira camada de 2 × camada, que `scripts/perfis.py`
+# grava no projeto (`initial_layer_print_height`).
+
+FOLGA_INSERTO = 0.15      # por lado: ímã e porca (fdm-a1.md: 0,1 a 0,2 mm)
+FOLGA_JUSTA = 0.2         # por lado: pino no furo, cabeça de parafuso
+FOLGA_DESLIZANTE = 0.4    # por lado: parafuso que corre na fenda do pendurador
+FOLGA_FURO = 0.2          # a mais no diâmetro do parafuso: furo impresso sai menor
+PRIMEIRA_CAMADA = 2 * CAMADA
+PELE_MIN_CAMADAS = 5      # piso ou teto em volta do encaixe: 0,6 mm, o piso prático
+IMAS = {'6x3': (6.0, 3.0), '8x2': (8.0, 2.0), '10x3': (10.0, 3.0)}   # Ø × altura
+PORCAS = {'M3': (3.0, 5.5, 2.4), 'M4': (4.0, 7.0, 3.2)}   # rosca, chave, altura (ISO 4032)
+INSERTOS_QUENTE = {'M3': (4.0, 5.7), 'M4': (5.6, 8.1)}    # furo × comprimento do inserto
+SOBRA_INSERTO_MM = 1.0    # fundo além do inserto: o plástico derretido escorre para lá
+CHATO_PINO = 0.7          # face plana do pino a 0,7 × raio do centro: só entra de um jeito
+
+
+def camadas_acima(mm, camada=CAMADA):
+    """Camadas inteiras que cobrem `mm`, arredondando para cima (tolera erro de float)."""
+    if mm < 0:
+        raise ValueError(f'medida negativa: {mm} mm')
+    n = mm / camada
+    return round(n) if abs(n - round(n)) < 1e-6 else int(n) + 1
+
+
+def _mm(camadas):
+    return round(camadas * CAMADA, 2)
+
+
+def _camadas_da_peca(espessura_mm):
+    n = espessura_mm / CAMADA
+    if espessura_mm <= 0 or abs(n - round(n)) > 1e-3:
+        raise ValueError(f'espessura de {espessura_mm} mm fora de múltiplo de {CAMADA} mm')
+    return round(n)
+
+
+def camada_da_pausa(z_mm, camada=CAMADA, primeira=PRIMEIRA_CAMADA):
+    """Número da camada (1 = a da mesa) que começa em `z_mm`: a pausa vem antes dela.
+
+    A camada 1 tem `primeira` mm; as outras, `camada`. A camada k (k >= 2) vai de
+    `primeira + (k - 2) * camada` até uma camada acima.
+    """
+    k = (z_mm - primeira) / camada + 2
+    if z_mm < primeira - 1e-6 or abs(k - round(k)) > 1e-6:
+        raise ValueError(f'z = {z_mm} mm não é o começo de uma camada')
+    return round(k)
+
+
+def furo_passante(parafuso_mm):
+    """Diâmetro do furo para o parafuso passar: folga justa dos dois lados + FOLGA_FURO."""
+    return round(parafuso_mm + 2 * FOLGA_JUSTA + FOLGA_FURO, 2)
+
+
+def _pele(espessura_mm, total, z0, z1, piso, teto, oque):
+    falta = [nome for nome, camadas, conta in (('piso', z0, piso), ('teto', total - z1, teto))
+             if conta and camadas < PELE_MIN_CAMADAS]
+    if falta:
+        precisa = _mm(z1 - z0 + PELE_MIN_CAMADAS * (piso + teto))
+        raise ValueError(f'{oque} não cabe em {espessura_mm} mm: {" e ".join(falta)} abaixo de '
+                         f'{PELE_MIN_CAMADAS} camadas; a peça precisa de {precisa} mm')
+
+
+def medidas_ima(ima='6x3', espessura_mm=3.6, modo='topo', piso_camadas=PELE_MIN_CAMADAS,
+                folga=FOLGA_INSERTO, base_mm=0.0):
+    """Bolsão de ímã de neodímio numa peça de `espessura_mm` apoiada em `base_mm`.
+
+    `modo`: 'topo' abre na face de cima e 'fundo' na face da mesa (o ímã entra
+    depois, por pressão ou com cola); 'embutido' fecha o ímã dentro da peça, com
+    `piso_camadas` embaixo, e pede uma pausa na impressão. O bolsão tem uma camada
+    a mais que o ímã: o bico não arrasta nele. Devolve dict com diâmetro,
+    profundidade, `z_mm` (absoluto), `pausa_camada` (só no embutido) e `mensagem`.
+    """
+    if ima not in IMAS:
+        raise ValueError(f'ímã {ima!r} fora da tabela {sorted(IMAS)}')
+    if modo not in ('topo', 'fundo', 'embutido'):
+        raise ValueError(f'modo {modo!r}: use topo, fundo ou embutido')
+    if not 0.1 <= folga <= 0.2:
+        raise ValueError(f'folga de {folga} mm fora da faixa de inserto (0,1 a 0,2 mm)')
+    diam, alt = IMAS[ima]
+    total = _camadas_da_peca(espessura_mm)
+    prof = camadas_acima(alt) + 1
+    z0 = {'topo': total - prof, 'fundo': 0, 'embutido': piso_camadas}[modo]
+    z1 = z0 + prof
+    _pele(espessura_mm, total, z0, z1, modo != 'fundo', modo != 'topo', f'ímã {ima} ({modo})')
+    zs = (round(base_mm + _mm(z0), 2), round(base_mm + _mm(z1), 2))
+    pausa = camada_da_pausa(zs[1]) if modo == 'embutido' else None
+    if pausa:
+        mensagem = (f'pausa na camada {pausa} (começa em z = {zs[1]:.2f} mm; a régua do Bambu '
+                    f'Studio mostra {zs[1] + CAMADA:.2f} mm): ponha o ímã {ima} no bolsão, '
+                    'todos com o mesmo polo para cima, e continue')
+    else:
+        mensagem = f'ímã {ima} entra depois de impresso, pela face de {modo}: pressão ou cola'
+    return dict(ima=ima, modo=modo, diametro_mm=round(diam + 2 * folga, 2),
+                profundidade_camadas=prof, profundidade_mm=_mm(prof), z_mm=zs,
+                pausa_camada=pausa, mensagem=mensagem)
+
+
+def medidas_porca(rosca='M3', espessura_mm=6.0, tipo='porca', face=None, folga=FOLGA_INSERTO,
+                  base_mm=0.0):
+    """Encaixe de porca sextavada ('porca') ou de inserto roscado a quente ('quente').
+
+    Porca: sextavado com `folga` por lado, aberto na `face` ('fundo' por padrão: a
+    porca entra por baixo e o parafuso vem de cima) e furo passante para o parafuso.
+    Inserto a quente: furo do diâmetro do inserto, sem folga (o aperto é que segura),
+    aberto em 'topo' por padrão, com SOBRA_INSERTO_MM de fundo. `raio_mm` é o raio
+    do círculo que passa pelos cantos do sextavado (ou o raio do furo).
+    """
+    tabela = PORCAS if tipo == 'porca' else INSERTOS_QUENTE if tipo == 'quente' else None
+    if tabela is None:
+        raise ValueError(f'tipo {tipo!r}: use porca ou quente')
+    if rosca not in tabela:
+        raise ValueError(f'rosca {rosca!r} fora da tabela {sorted(tabela)}')
+    face = face or ('fundo' if tipo == 'porca' else 'topo')
+    if face not in ('topo', 'fundo'):
+        raise ValueError(f'face {face!r}: use topo ou fundo')
+    total = _camadas_da_peca(espessura_mm)
+    if tipo == 'porca':
+        d, chave, alt = PORCAS[rosca]
+        medida = round(chave + 2 * folga, 2)
+        raio = round(medida / 3 ** 0.5, 3)
+        prof = camadas_acima(alt + folga)
+        passante = furo_passante(d)
+    else:
+        medida, comprimento = INSERTOS_QUENTE[rosca]
+        raio = medida / 2
+        prof = camadas_acima(comprimento + SOBRA_INSERTO_MM)
+        passante = None
+    z0 = 0 if face == 'fundo' else total - prof
+    z1 = z0 + prof
+    _pele(espessura_mm, total, z0, z1, face == 'topo', face == 'fundo', f'{tipo} {rosca}')
+    return dict(tipo=tipo, rosca=rosca, face=face,
+                forma='sextavado' if tipo == 'porca' else 'circulo', medida_mm=medida,
+                raio_mm=raio, profundidade_camadas=prof, profundidade_mm=_mm(prof),
+                z_mm=(round(base_mm + _mm(z0), 2), round(base_mm + _mm(z1), 2)),
+                passante_mm=passante)
+
+
+def medidas_escareado(parafuso_mm=4.0, espessura_mm=4.8, cabeca_mm=None):
+    """Furo passante com escareado de 90° para parafuso de cabeça chata.
+
+    Cabeça padrão: 2 × o parafuso (parafuso de madeira de 4 mm tem cabeça de ~8 mm),
+    mais folga justa dos dois lados. O escareado é um chanfro de 45° na borda do furo,
+    e sobra pelo menos PELE_MIN_CAMADAS de parede reta embaixo dele.
+    """
+    furo = furo_passante(parafuso_mm)
+    cabeca = round((cabeca_mm or 2 * parafuso_mm) + 2 * FOLGA_JUSTA, 2)
+    if cabeca <= furo:
+        raise ValueError(f'cabeça de {cabeca} mm não passa do furo de {furo} mm')
+    prof = round((cabeca - furo) / 2, 2)
+    _camadas_da_peca(espessura_mm)
+    if espessura_mm - prof < PELE_MIN_CAMADAS * CAMADA - 1e-6:
+        raise ValueError(f'escareado de {prof} mm come a peça de {espessura_mm} mm: precisa de '
+                         f'{round(prof + PELE_MIN_CAMADAS * CAMADA, 2)} mm')
+    return dict(furo_mm=furo, cabeca_mm=cabeca, escareado_mm=prof)
+
+
+def medidas_pendurador(parafuso_mm=4.0, cabeca_mm=8.0, cabeca_alt_mm=2.8, espessura_mm=6.0,
+                       curso_mm=None, aba_camadas=10):
+    """Buraco de fechadura atrás da placa (face da mesa): a cabeça entra pelo círculo e
+    corre para cima (+y) pelo canal, presa pela aba.
+
+    De z = 0 até a aba: círculo de entrada + fenda da haste. Acima, até a altura da
+    cabeça com folga: círculo + canal da largura da cabeça. O teto do canal é ponte
+    (até ~20 mm a A1 resolve). `curso_mm` padrão: o diâmetro de entrada.
+    """
+    fenda = round(parafuso_mm + 2 * FOLGA_DESLIZANTE, 2)
+    entrada = round(cabeca_mm + 2 * FOLGA_DESLIZANTE, 2)
+    if entrada <= fenda:
+        raise ValueError(f'cabeça de {cabeca_mm} mm não é maior que a haste de {parafuso_mm} mm')
+    if aba_camadas < PELE_MIN_CAMADAS:
+        raise ValueError(f'aba de {aba_camadas} camadas fina demais para segurar a cabeça')
+    canal = camadas_acima(cabeca_alt_mm + 2 * FOLGA_JUSTA)
+    total = _camadas_da_peca(espessura_mm)
+    _pele(espessura_mm, total, 0, aba_camadas + canal, False, True, 'pendurador')
+    return dict(fenda_mm=fenda, entrada_mm=entrada, curso_mm=round(curso_mm or entrada, 2),
+                aba_camadas=aba_camadas, canal_camadas=canal,
+                z_mm=(0.0, _mm(aba_camadas), _mm(aba_camadas + canal)))
+
+
+def medidas_pino(diametro_mm=6.0, altura_mm=None, folga=FOLGA_JUSTA, espessura_mm=None):
+    """Pino de alinhamento em D (uma face plana: só entra de um jeito) e o furo que o recebe.
+
+    Altura padrão 1,5 × o diâmetro (fdm-a1.md). O furo tem `folga` por lado, inclusive
+    na face plana, e uma camada a mais de fundo. Com `espessura_mm`, confere se o
+    furo cabe na outra peça.
+    """
+    if diametro_mm < 3:
+        raise ValueError(f'pino de {diametro_mm} mm: abaixo de 3 mm quebra (fdm-a1.md)')
+    altura = camadas_acima(altura_mm or 1.5 * diametro_mm)
+    r = diametro_mm / 2
+    m = dict(diametro_mm=diametro_mm, chato_mm=round(CHATO_PINO * r, 3), altura_camadas=altura,
+             altura_mm=_mm(altura), furo_diametro_mm=round(diametro_mm + 2 * folga, 2),
+             furo_chato_mm=round(CHATO_PINO * r + folga, 3), furo_camadas=altura + 1,
+             furo_mm=_mm(altura + 1))
+    if espessura_mm is not None:
+        total = _camadas_da_peca(espessura_mm)
+        _pele(espessura_mm, total, 0, altura + 1, False, True, f'furo do pino de {diametro_mm} mm')
+    return m
+
+
+# Funções do Fusion dos encaixes: cortam (ou somam, no pino) só o `body` dado, com
+# x, y em mm no sistema do design. Chame depois da base e do fillet vertical e antes
+# de `chanfro_base`: assim o chanfro também pega a borda dos furos abertos na mesa.
+
+def _z_mm(body):
+    bb = body.boundingBox
+    return round(bb.minPoint.z * 10, 4), round(bb.maxPoint.z * 10, 4)
+
+
+def _extrudar(body, z0_mm, z1_mm, desenhar, somar=False):
+    """Sketch no plano z0, perfis de `desenhar(sk, P)` (None = todos) e extrusão até z1."""
+    comp = body.parentComponent
+    plano = comp.xYConstructionPlane if abs(z0_mm) < 1e-9 else plano_em(comp, f'{z0_mm} mm')
+    sk = comp.sketches.add(plano)
+
+    def P(x, y):
+        return sk.modelToSketchSpace(adsk.core.Point3D.create(cm(x), cm(y), cm(z0_mm)))
+
+    perfis = desenhar(sk, P)
+    if perfis is None:
+        perfis = adsk.core.ObjectCollection.create()
+        for i in range(sk.profiles.count):
+            perfis.add(sk.profiles.item(i))
+    op = adsk.fusion.FeatureOperations
+    feats = comp.features.extrudeFeatures
+    ei = feats.createInput(perfis, op.JoinFeatureOperation if somar else op.CutFeatureOperation)
+    ei.setDistanceExtent(False, adsk.core.ValueInput.createByString(f'{z1_mm - z0_mm} mm'))
+    ei.participantBodies = [body]
+    return feats.add(ei)
+
+
+def _circulo(x, y, r):
+    def desenhar(sk, P):
+        sk.sketchCurves.sketchCircles.addByCenterRadius(P(x, y), cm(r))
+    return desenhar
+
+
+def _fechadura(x, y, r_entrada, largura, curso):
+    """Círculo de entrada em (x, y) unido a uma fenda de `largura` que sobe `curso` em +y."""
+    def desenhar(sk, P):
+        sk.sketchCurves.sketchCircles.addByCenterRadius(P(x, y), cm(r_entrada))
+        sk.sketchCurves.sketchCircles.addByCenterRadius(P(x, y + curso), cm(largura / 2))
+        sk.sketchCurves.sketchLines.addTwoPointRectangle(P(x - largura / 2, y),
+                                                         P(x + largura / 2, y + curso))
+    return desenhar
+
+
+def bolsao_ima(body, x_mm, y_mm, ima='6x3', modo='topo', piso_camadas=PELE_MIN_CAMADAS,
+               folga=FOLGA_INSERTO):
+    """Bolsão de ímã em (x, y): ver `medidas_ima`. Devolve as medidas + `feature`.
+
+    No modo 'embutido', ponha `mensagem` (a camada exata da pausa) no 1e.
+    """
+    z0, z1 = _z_mm(body)
+    m = medidas_ima(ima, round(z1 - z0, 4), modo, piso_camadas, folga, base_mm=z0)
+    m['feature'] = _extrudar(body, *m['z_mm'], _circulo(x_mm, y_mm, m['diametro_mm'] / 2))
+    return m
+
+
+def inserto_porca(body, x_mm, y_mm, rosca='M3', tipo='porca', face=None, passante=True,
+                  folga=FOLGA_INSERTO):
+    """Porca sextavada ou inserto a quente em (x, y): ver `medidas_porca`.
+
+    O sextavado fica com duas faces paralelas ao eixo x. `passante` (só na porca)
+    fura a peça inteira para o parafuso. Devolve as medidas + `features`.
+    """
+    z0, z1 = _z_mm(body)
+    m = medidas_porca(rosca, round(z1 - z0, 4), tipo, face, folga, base_mm=z0)
+    r = m['raio_mm']
+    if m['forma'] == 'sextavado':
+        def desenhar(sk, P):
+            cantos = [(-r, 0), (-r / 2, -r * 3 ** 0.5 / 2), (r / 2, -r * 3 ** 0.5 / 2), (r, 0),
+                      (r / 2, r * 3 ** 0.5 / 2), (-r / 2, r * 3 ** 0.5 / 2)]
+            linhas = sk.sketchCurves.sketchLines
+            for (ax, ay), (bx, by) in zip(cantos, cantos[1:] + cantos[:1], strict=True):
+                linhas.addByTwoPoints(P(x_mm + ax, y_mm + ay), P(x_mm + bx, y_mm + by))
+    else:
+        desenhar = _circulo(x_mm, y_mm, r)
+    feats = [_extrudar(body, *m['z_mm'], desenhar)]
+    if m['passante_mm'] and passante:
+        feats.append(_extrudar(body, z0, z1, _circulo(x_mm, y_mm, m['passante_mm'] / 2)))
+    m['features'] = feats
+    return m
+
+
+def furo_escareado(body, x_mm, y_mm, parafuso_mm=4.0, cabeca_mm=None, face='topo'):
+    """Furo passante com escareado de 90° na `face` ('topo' ou 'fundo'): ver
+    `medidas_escareado`. Devolve as medidas + `features`."""
+    if face not in ('topo', 'fundo'):
+        raise ValueError(f'face {face!r}: use topo ou fundo')
+    z0, z1 = _z_mm(body)
+    m = medidas_escareado(parafuso_mm, round(z1 - z0, 4), cabeca_mm)
+    furo = _extrudar(body, z0, z1, _circulo(x_mm, y_mm, m['furo_mm'] / 2))
+    z = z1 if face == 'topo' else z0
+    arestas = adsk.core.ObjectCollection.create()
+    for ed in body.edges:
+        c = adsk.core.Circle3D.cast(ed.geometry)
+        if c and abs(c.center.z * 10 - z) < 1e-3 and abs(c.center.x * 10 - x_mm) < 1e-3 \
+                and abs(c.center.y * 10 - y_mm) < 1e-3 \
+                and abs(c.radius * 10 - m['furo_mm'] / 2) < 1e-3:
+            arestas.add(ed)
+    if arestas.count != 1:
+        raise RuntimeError(f'{body.name}: borda do furo em ({x_mm}, {y_mm}) não encontrada')
+    ch = body.parentComponent.features.chamferFeatures
+    ci = ch.createInput2()
+    ci.chamferEdgeSets.addEqualDistanceChamferEdgeSet(
+        arestas, adsk.core.ValueInput.createByString(f"{m['escareado_mm']} mm"), False)
+    m['features'] = [furo, ch.add(ci)]
+    return m
+
+
+def pendurador(body, x_mm, y_mm, parafuso_mm=4.0, cabeca_mm=8.0, cabeca_alt_mm=2.8,
+               curso_mm=None, aba_camadas=10):
+    """Buraco de fechadura na face da mesa, entrada em (x, y), curso para +y: ver
+    `medidas_pendurador`. Devolve as medidas + `features`."""
+    z0, z1 = _z_mm(body)
+    m = medidas_pendurador(parafuso_mm, cabeca_mm, cabeca_alt_mm, round(z1 - z0, 4), curso_mm,
+                           aba_camadas)
+    _, za, zc = (z0 + z for z in m['z_mm'])
+    r = m['entrada_mm'] / 2
+    m['features'] = [
+        _extrudar(body, z0, za, _fechadura(x_mm, y_mm, r, m['fenda_mm'], m['curso_mm'])),
+        _extrudar(body, za, zc, _fechadura(x_mm, y_mm, r, m['entrada_mm'], m['curso_mm'])),
+    ]
+    return m
+
+
+def pino_alinhamento(body, x_mm, y_mm, diametro_mm=6.0, altura_mm=None, furo=False,
+                     face='fundo', chato='+x', folga=FOLGA_JUSTA):
+    """Pino em D que sobe do topo de `body` (furo=False) ou o furo que o recebe (furo=True,
+    aberto na `face` 'fundo' ou 'topo'). `chato` diz para onde olha a face plana:
+    '+x', '-x', '+y' ou '-y'. Pino e furo nas mesmas (x, y) e mesmo `chato`, com a
+    peça do furo na posição de uso; impressa virada (furo no 'topo'), espelhe x e o
+    `chato` em x. Devolve as medidas + `feature`.
+    """
+    if chato not in ('+x', '-x', '+y', '-y'):
+        raise ValueError(f'chato {chato!r}: use +x, -x, +y ou -y')
+    if face not in ('topo', 'fundo'):
+        raise ValueError(f'face {face!r}: use topo ou fundo')
+    z0, z1 = _z_mm(body)
+    m = medidas_pino(diametro_mm, altura_mm, folga, round(z1 - z0, 4) if furo else None)
+    if furo:
+        r, a = m['furo_diametro_mm'] / 2, m['furo_chato_mm']
+        prof = m['furo_mm']
+        zs = (z0, z0 + prof) if face == 'fundo' else (z1 - prof, z1)
+    else:
+        r, a = diametro_mm / 2, m['chato_mm']
+        zs = (z1, z1 + m['altura_mm'])
+    sinal = -1 if chato[0] == '-' else 1
+    meia = (r * r - a * a) ** 0.5 + 0.5    # corda passa do círculo: o Fusion corta o perfil
+
+    def desenhar(sk, P):
+        sk.sketchCurves.sketchCircles.addByCenterRadius(P(x_mm, y_mm), cm(r))
+        if chato[1] == 'x':
+            ini, fim = P(x_mm + sinal * a, y_mm - meia), P(x_mm + sinal * a, y_mm + meia)
+        else:
+            ini, fim = P(x_mm - meia, y_mm + sinal * a), P(x_mm + meia, y_mm + sinal * a)
+        sk.sketchCurves.sketchLines.addByTwoPoints(ini, fim)
+        perfis = adsk.core.ObjectCollection.create()
+        perfis.add(perfil_por_area(sk, maior=True))
+        return perfis
+
+    m['feature'] = _extrudar(body, *zs, desenhar, somar=not furo)
+    return m

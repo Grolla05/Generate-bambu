@@ -26,7 +26,7 @@ na primeira vez que usar uma delas, rode, valide e confira as vistas antes de mo
 | `chaveiro_contorno.py` | base que segue o contorno do nome (offset 2,5 mm) e argola na ponta | 1 base, 2 nome | `NOME`, `LARGURA_MAX`, `ALTURA_MAX`, `OFFSET` | miolo das letras vira base; canto arredondado antes do offset (sem espinho) e fresta fechada; ponte sob o nome e argola tangente à 1ª letra: base num pedaço só |
 | `porta_copo.py` | disco Ø90 com borda e texto em relevo | 1 disco, 2 borda + texto | `DIAMETRO`, `TEXTO`, `BORDA_CAMADAS`, `TEXTO_CAMADAS` | copo apoia só no anel: borda 3 camadas acima do texto; chanfro antes do relevo |
 | `placa_texto.py` | letreiro 150 × 50 mm com moldura | 1 placa, 2 moldura, 3 texto se a cor for outra | `TEXTO`, `LARGURA`, `ALTURA`, `COR_TEXTO` | texto que transborda a caixa do `setAsMultiLine`; slot do texto segue a cor |
-| `vaso.py` | vaso de revolução, 80 mm | 1 vaso | `ALTURA_CAMADAS`, `RAIO_BASE`, `RAIO_TOPO`, `PAREDE` | Y do sketch é −Z no plano XZ; recusa parede acima de 45° |
+| `vaso.py` | vaso de revolução, 80 mm, com pé recuado, boca arredondada e dreno opcional | 1 vaso | `ALTURA_CAMADAS`, `RAIO_BASE`, `RAIO_TOPO`, `PAREDE`, `PE_CAMADAS`, `PE_RECUO`, `DRENO_MM` | Y do sketch é −Z no plano XZ; recusa qualquer trecho do perfil acima de 45° (degrau do pé a 45°); canto piso/parede em arco encolhe até caber |
 | `caixa_tampa.py` | caixa 80 × 60 × 40 mm e tampa de encaixe | 1 caixa e tampa; 2 tampa se `COR_TAMPA` for outra | `COMPRIMENTO`, `LARGURA`, `ALTURA_CAMADAS`, `FOLGA`, `COR_TAMPA` | aba da tampa por dentro da parede menos a `folga`; duas cores lado a lado avisam ~67 camadas com troca |
 | `engrenagem.py` | engrenagem reta, módulo 2, 20 dentes | 1 engrenagem | `MODULO`, `DENTES`, `FURO`, `ESPESSURA_CAMADAS` | evolvente amostrada ponto a ponto; recusa módulo < 1 mm e furo que come o pé do dente |
 | `suporte_celular.py` | suporte de mesa, encosto a 65° | 1 suporte | `ANGULO`, `ENCOSTO`, `APOIO`, `LARGURA_CAMADAS` | impresso de lado (sem balanço); recusa encosto que passa da base e tomba |
@@ -42,11 +42,27 @@ na primeira vez que usar uma delas, rode, valide e confira as vistas antes de mo
   `cm()`. Um conserto lá vale para todos; o modelo não redefine essas funções
   (`tests/test_modelos.py` cobra). Último recurso, se o import falhar: colar o
   `fusion_kit.py` inteiro no começo do script e trocar `kit.` por nada.
+- Encaixe funcional também vem do kit, numa linha: `kit.bolsao_ima()` (devolve a camada
+  da pausa no ímã embutido), `kit.inserto_porca()` (porca M3/M4 ou inserto a quente),
+  `kit.furo_escareado()`, `kit.pendurador()` e `kit.pino_alinhamento()`. Vão depois da
+  base e antes do `chanfro_base`. Medidas e tabela em `referencias/fusion-api.md`
+  (seção *Encaixes prontos*).
 - Toda peça chanfra a aresta de baixo com `kit.chanfro_base(corpo, CHANFRO_BASE)`
   (0,5 mm por padrão, 0 desliga): a primeira camada sai esmagada e mais larga, e o
   chanfro esconde a rebarba. Vai logo depois da base, do fillet vertical e do shell,
   antes das camadas de cor; em todo corpo que toca a mesa (caixa e tampa, placa e
   pés). A validação 1c avisa aresta de baixo sem chanfro.
+- A aresta de **cima** também não fica viva (corta a mão, lasca e marca as camadas):
+  `kit.acabamento_topo(corpo, ACABAMENTO_TOPO, ACABAMENTO_MM, margem, espessura)`, com
+  `ACABAMENTO_TOPO = 'fillet' | 'chanfro' | 'nenhum'` no bloco de parâmetros (fillet de
+  0,5 a 1 mm, chanfro de 0,4 a 0,6 mm). Pega as arestas do plano mais alto do corpo
+  (contorno, furo, rasgo, boca da caixa). Vai depois do fillet vertical, do shell e do
+  `chanfro_base`, e **antes** de qualquer relevo: o raio precisa ser menor que a margem
+  até o relevo (`RECUO`, `MARGEM`), senão o relevo fica pendurado sobre a curva, e o
+  kit para com erro. Onde o relevo encosta na beira (borda e encosto do
+  `porta_cartao.py`), o acabamento vai no topo do relevo, não na base. A tampa da
+  `caixa_tampa.py` não leva: a face vista é a de baixo (chanfro de base) e a ponta da
+  aba é da #64. O `vaso.py` fica de fora: a boca dele é da #67.
 - Medidas em **mm** no bloco de parâmetros; o script converte para centímetro.
 - Altura nunca entra solta: é `*_CAMADAS`, multiplicada por 0,12 mm.
 - Uma cor por slot. Mudar a cor de um elemento para outra já usada move o corpo de

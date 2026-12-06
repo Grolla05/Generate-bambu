@@ -183,6 +183,16 @@ chamam `kit.chanfro_base(corpo, CHANFRO_BASE)`: arestas com z = 0 (contorno e fu
 `chamferFeatures.createInput2()` + `addEqualDistanceChamferEdgeSet`. Ordem: depois do
 fillet vertical e do shell, antes das camadas de cor. A validação 1c avisa aresta de
 baixo sem chanfro.
+
+Aresta de **cima** viva corta a mão, lasca e marca as camadas. Os modelos chamam
+`kit.acabamento_topo(corpo, ACABAMENTO_TOPO, ACABAMENTO_MM, margem, espessura)`:
+fillet (0,5–1 mm) ou chanfro (0,4–0,6 mm) nas arestas do plano mais alto do corpo
+(z máximo: contorno, furo, rasgo, boca da caixa), ou `'nenhum'`. Ordem: depois do
+fillet vertical, do shell e do `chanfro_base`, **antes** do relevo. O raio precisa
+ser menor que a margem até o relevo (`RECUO`, `MARGEM`): o fillet ocupa essa faixa,
+e o relevo em cima dela fica pendurado sobre a curva. `kit.checar_acabamento()`
+para com erro antes de criar a feature, e também se o acabamento comer metade da
+espessura (placa, parede).
 Rosca de verdade: `threadFeatures` (o parafuso ainda pede folga de 0,3 mm).
 
 ---
@@ -496,6 +506,68 @@ arquivo é um só e quem abre o Bambu Studio é o passo 5.
 - Desfazer o último script: `fusion_mcp_update` `{featureType: "undo"}`.
 - Documento de teste: `app.activeDocument.close(False)` (descarta).
 - Documentos abertos: `fusion_mcp_read` `{queryType: "document", operation: "open"}`.
+
+---
+
+## Encaixes prontos: ímã, porca, inserto, escareado, pendurador, pino
+
+`helpers/fusion_kit.py` faz cada encaixe numa linha, cortando (ou somando, no pino) só
+o corpo dado, com x e y em mm. As medidas saem de funções puras testadas
+(`medidas_ima`, `medidas_porca`, `medidas_escareado`, `medidas_pendurador`,
+`medidas_pino`), com as folgas de `fdm-a1.md` e toda altura em camadas inteiras. Cada
+função devolve um dict com as medidas: ponha no resumo JSON e, no ímã embutido, a
+`mensagem` com a camada da pausa vai no 1e. Peça fina demais dá `ValueError`, com a
+espessura que falta: sempre sobram 5 camadas (0,6 mm) de piso ou teto.
+
+**Ordem:** base → fillet vertical → encaixes → `chanfro_base` → camadas de cor. Com os
+encaixes antes do chanfro, a borda dos furos abertos na mesa também é chanfrada, e o pé
+de elefante não estreita o furo.
+
+```python
+kit.bolsao_ima(placa, -35, 20, '6x3', 'embutido')    # fechado; devolve pausa_camada
+kit.bolsao_ima(placa, -35, -20, '8x2', 'fundo')      # aberto na mesa; cola depois
+kit.inserto_porca(placa, -10, 20, 'M3')              # sextavado embaixo + passante
+kit.inserto_porca(bloco, 100, -10, 'M3', 'quente')   # furo do inserto, aberto em cima
+kit.furo_escareado(placa, -10, -20, 4.0)             # parafuso de 4 mm, cabeça rente
+kit.pendurador(placa, 15, -25)                       # fechadura atrás; corre para +y
+kit.pino_alinhamento(placa, 35, 20, 6.0)             # pino em D sobe do topo
+kit.pino_alinhamento(bloco, 80, 0, 6.0, furo=True)   # furo em D, aberto embaixo
+```
+
+| Encaixe | Medida (padrão) | Folga | Profundidade | Peça mínima |
+|---|---|---|---|---|
+| Ímã 6×3 | Ø6,3 | 0,15 por lado | 26 camadas (3,12) | 3,72 aberto · 4,32 embutido |
+| Ímã 8×2 | Ø8,3 | 0,15 por lado | 18 camadas (2,16) | 2,76 aberto · 3,36 embutido |
+| Ímã 10×3 | Ø10,3 | 0,15 por lado | 26 camadas (3,12) | 3,72 aberto · 4,32 embutido |
+| Porca M3 / M4 | sextavado 5,8 / 7,3 entre faces; passante Ø3,6 / Ø4,6 | 0,15 por lado | 22 / 28 camadas | 3,24 / 3,96 |
+| Inserto a quente M3 / M4 | Ø4,0 / Ø5,6 | nenhuma (o aperto segura) | inserto + 1 mm: 56 / 76 camadas | 7,32 / 9,72 |
+| Escareado (parafuso 4) | furo Ø4,6, cabeça Ø8,4 a 90° | 0,2 por lado + 0,2 no furo | chanfro de 1,9 | 2,52 |
+| Pendurador (parafuso 4, cabeça 8 × 2,8) | fenda 4,8, entrada e canal 8,8, curso 8,8 | 0,4 por lado | aba 10 + canal 27 camadas | 5,04 |
+| Pino em D Ø6 | face plana a 2,1 do centro; furo Ø6,4, plana a 2,3 | 0,2 por lado | pino 75 camadas (1,5 × Ø), furo 76 | furo: 9,72 |
+
+Medidas em mm. O inserto a quente segue o tamanho comum (M3 × 5,7 e M4 × 8,1); outro
+inserto, mude `INSERTOS_QUENTE`. Folga medida na placa de calibração: passe `folga=`.
+
+**Pausa do ímã embutido.** A primeira camada tem 2 × camada (0,24 mm), como o
+`scripts/perfis.py` grava no projeto; as outras, 0,12. A camada k começa em
+`0,24 + (k − 2) × 0,12`, e `kit.camada_da_pausa(z)` faz a conta. Exemplo: placa de 4,8 mm
+com ímã 6×3 embutido, bolsão de 0,6 a 3,72 mm, **pausa na camada 31**, que começa em
+3,72 mm (a régua do Bambu Studio mostra o topo dela, 3,84). Na pausa, os ímãs entram todos
+com o mesmo polo para cima. Quem põe a pausa é o usuário, no Bambu Studio: a skill só diz
+a camada.
+
+**Pendurador:** a placa imprime de face para cima, então o fundo é as costas. A cabeça do
+parafuso entra pelo círculo e a placa desce: o parafuso corre para +y (o topo da placa)
+e a aba de 1,2 mm segura a cabeça. O teto do canal é uma ponte de 8,8 mm, que a A1 faz
+sem suporte.
+
+**Pino em D:** a face plana faz o pino só entrar de um jeito, o que tira os quatro jeitos
+errados de montar (`fdm-a1.md`). Pino e furo vão nas mesmas (x, y), com o mesmo `chato`,
+e a peça do furo na posição de uso. Se ela imprimir virada (furo no `'topo'`), espelhe o
+x e o `chato` em x.
+
+**Fora por enquanto:** dobradiça print-in-place (folga de 0,3 a 0,4 mm) e snap-fit em
+cantilever. Pedem geometria fora do plano XY e conferência na impressão real.
 
 ---
 

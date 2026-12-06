@@ -24,6 +24,8 @@ ENCOSTO_CAMADAS = 250  # 250 x 0,12 = 30,00 mm acima da base
 COR_BASE = '#2c3e50'
 COR_PAREDES = '#ecf0f1'
 CHANFRO_BASE = 0.5     # aresta de baixo, contra o pé de elefante; 0 desliga
+ACABAMENTO_TOPO = 'fillet'  # aresta de cima: 'fillet', 'chanfro' ou 'nenhum'
+ACABAMENTO_MM = 0.8    # no topo da borda e do encosto; menor que ESPESSURA / 2
 # ----------------------------------------------------------------------------
 
 HELPERS = r'<pasta da skill>/helpers'   # o agente troca pela pasta real da skill
@@ -91,6 +93,8 @@ def run(context):
             P(cm(-COMPRIMENTO / 2), cm(y0), 0), P(cm(COMPRIMENTO / 2), cm(y0 + ESPESSURA), 0))
         corpo = ext.addSimple(skp.profiles.item(0), VI.createByString(altura), NB).bodies.item(0)
         corpo.name = nome
+        # a base não leva: borda e encosto ficam rente à beira dela (margem 0)
+        kit.acabamento_topo(corpo, ACABAMENTO_TOPO, ACABAMENTO_MM, None, ESPESSURA)
         kit.colorir(corpo, COR_PAREDES)
         paredes.append(corpo)
 

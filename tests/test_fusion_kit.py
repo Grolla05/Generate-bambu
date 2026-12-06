@@ -112,6 +112,44 @@ def test_chanfro_nao_come_a_peca_fina():
         kit.checar_chanfro(0.6, 1.0)
 
 
+@pytest.mark.parametrize("modo", ["fillet", "chanfro"])
+def test_acabamento_que_cabe_na_margem(modo):
+    assert kit.checar_acabamento(modo, 0.8, margem_mm=3.0, espessura_mm=3.0) == 0.8
+
+
+def test_acabamento_nenhum_ou_zero_desliga():
+    assert kit.checar_acabamento("nenhum", 0.8, margem_mm=0.1) == 0
+    assert kit.checar_acabamento("fillet", 0, margem_mm=0.1) == 0
+
+
+def test_acabamento_padrao_na_faixa_da_issue():
+    assert kit.ACABAMENTO_TOPO in kit.ACABAMENTOS
+    assert 0.5 <= kit.ACABAMENTO_MM <= 1.0
+
+
+@pytest.mark.parametrize("mm,margem", [(1.0, 1.0), (1.2, 1.0)])
+def test_acabamento_que_nao_cabe_na_margem_para(mm, margem):
+    """Raio >= margem até o relevo: o relevo ficaria pendurado sobre a curva."""
+    with pytest.raises(ValueError, match="pendurado sobre a curva"):
+        kit.checar_acabamento("fillet", mm, margem_mm=margem)
+
+
+def test_acabamento_modo_desconhecido():
+    with pytest.raises(ValueError, match="fillet, chanfro, nenhum"):
+        kit.checar_acabamento("arredondado", 0.8)
+
+
+@pytest.mark.parametrize("mm", [-0.1, kit.ACABAMENTO_MAX + 0.1])
+def test_acabamento_fora_da_faixa(mm):
+    with pytest.raises(ValueError):
+        kit.checar_acabamento("chanfro", mm)
+
+
+def test_acabamento_nao_come_a_parede_fina():
+    with pytest.raises(ValueError, match="metade da espessura"):
+        kit.checar_acabamento("fillet", 0.8, espessura_mm=1.56)
+
+
 def test_arial_de_6_mm_avisa_traco_fino():
     assert kit.traco_estimado("Arial", 6.0) == pytest.approx(0.54)
     assert "pode sumir" in kit.aviso_traco("Arial", 6.0)
@@ -212,3 +250,167 @@ def test_x_tangente_encosta_no_ponto_mais_proximo():
 def test_x_tangente_sem_ponto_na_faixa():
     with pytest.raises(ValueError):
         kit.x_tangente([(0.0, 10.0)], 0.0, 3.0)
+
+
+# --- encaixes prontos (F9) ---------------------------------------------------
+
+def _em_camadas(mm):
+    return abs(mm / kit.CAMADA - round(mm / kit.CAMADA)) < 1e-6
+
+
+@pytest.mark.parametrize(("mm", "n"), [(3.0, 25), (2.0, 17), (0.12, 1), (0.13, 2), (0, 0)])
+def test_camadas_acima_arredonda_para_cima(mm, n):
+    assert kit.camadas_acima(mm) == n
+
+
+def test_primeira_camada_do_kit_igual_a_do_perfil():
+    # scripts/perfis.py grava initial_layer_print_height = 2 * camada
+    assert kit.PRIMEIRA_CAMADA == pytest.approx(2 * kit.CAMADA)
+
+
+@pytest.mark.parametrize(("z", "k"), [(0.24, 2), (0.36, 3), (3.72, 31)])
+def test_camada_da_pausa_conta_a_primeira_camada_dupla(z, k):
+    assert kit.camada_da_pausa(z) == k
+
+
+@pytest.mark.parametrize("z", [0.12, 0.30])
+def test_camada_da_pausa_recusa_z_fora_do_comeco_de_camada(z):
+    with pytest.raises(ValueError):
+        kit.camada_da_pausa(z)
+
+
+@pytest.mark.parametrize("ima", sorted(kit.IMAS))
+@pytest.mark.parametrize("modo", ["topo", "fundo", "embutido"])
+def test_bolsao_de_ima_cobre_o_ima_com_folga_e_em_camadas(ima, modo):
+    diam, alt = kit.IMAS[ima]
+    m = kit.medidas_ima(ima, 6.0, modo)
+    assert m["diametro_mm"] == pytest.approx(diam + 2 * kit.FOLGA_INSERTO)
+    assert 0.1 <= (m["diametro_mm"] - diam) / 2 <= 0.2
+    assert m["profundidade_mm"] > alt
+    assert all(_em_camadas(z) for z in m["z_mm"])
+    assert m["z_mm"][1] - m["z_mm"][0] == pytest.approx(m["profundidade_mm"])
+    assert 0 <= m["z_mm"][0] and m["z_mm"][1] <= 6.0 + 1e-9
+
+
+def test_bolsao_aberto_encosta_na_face_e_nao_pausa():
+    topo = kit.medidas_ima("6x3", 4.8, "topo")
+    fundo = kit.medidas_ima("6x3", 4.8, "fundo")
+    assert topo["z_mm"][1] == pytest.approx(4.8) and topo["pausa_camada"] is None
+    assert fundo["z_mm"][0] == 0 and fundo["pausa_camada"] is None
+
+
+def test_ima_embutido_devolve_a_camada_exata_da_pausa():
+    m = kit.medidas_ima("6x3", 4.8, "embutido")
+    assert m["z_mm"] == (0.6, 3.72)
+    assert m["pausa_camada"] == 31
+    assert "camada 31" in m["mensagem"] and "3.84" in m["mensagem"]
+
+
+def test_pausa_segue_a_peca_que_nao_comeca_na_mesa():
+    m = kit.medidas_ima("8x2", 3.6, "embutido", base_mm=1.2)
+    assert m["z_mm"][0] == pytest.approx(1.8)
+    assert m["pausa_camada"] == kit.camada_da_pausa(m["z_mm"][1])
+
+
+@pytest.mark.parametrize(("args", "erro"), [
+    (("5x2", 4.8, "topo"), "fora da tabela"),
+    (("6x3", 4.8, "lado"), "modo"),
+    (("6x3", 3.6, "topo"), "piso"),
+    (("6x3", 3.6, "embutido"), "teto"),
+    (("6x3", 4.85, "topo"), "múltiplo"),
+])
+def test_bolsao_de_ima_recusa_o_que_nao_cabe(args, erro):
+    with pytest.raises(ValueError, match=erro):
+        kit.medidas_ima(*args)
+
+
+@pytest.mark.parametrize("folga", [0.05, 0.3])
+def test_folga_do_ima_fica_na_faixa_de_inserto(folga):
+    with pytest.raises(ValueError):
+        kit.medidas_ima("6x3", 4.8, "topo", folga=folga)
+
+
+@pytest.mark.parametrize("rosca", sorted(kit.PORCAS))
+def test_sextavado_da_porca_com_folga_e_passante(rosca):
+    d, chave, alt = kit.PORCAS[rosca]
+    m = kit.medidas_porca(rosca, 6.0)
+    assert m["face"] == "fundo" and m["z_mm"][0] == 0
+    assert m["medida_mm"] == pytest.approx(chave + 2 * kit.FOLGA_INSERTO)
+    # raio do canto: entre faces = raio × √3
+    assert m["raio_mm"] * 3 ** 0.5 == pytest.approx(m["medida_mm"], abs=1e-3)
+    assert m["profundidade_mm"] > alt and _em_camadas(m["profundidade_mm"])
+    assert d < m["passante_mm"] < m["medida_mm"]
+
+
+@pytest.mark.parametrize("rosca", sorted(kit.INSERTOS_QUENTE))
+def test_inserto_a_quente_sem_folga_e_com_fundo(rosca):
+    furo, comprimento = kit.INSERTOS_QUENTE[rosca]
+    m = kit.medidas_porca(rosca, 12.0, "quente")
+    assert m["face"] == "topo" and m["z_mm"][1] == pytest.approx(12.0)
+    assert m["medida_mm"] == furo
+    assert m["profundidade_mm"] >= comprimento + kit.SOBRA_INSERTO_MM
+    assert m["passante_mm"] is None
+
+
+def test_porca_recusa_peca_fina_e_rosca_fora_da_tabela():
+    with pytest.raises(ValueError, match="teto"):
+        kit.medidas_porca("M3", 3.0)
+    with pytest.raises(ValueError, match="tabela"):
+        kit.medidas_porca("M5", 6.0)
+    with pytest.raises(ValueError, match="tipo"):
+        kit.medidas_porca("M3", 6.0, "rebite")
+
+
+def test_furo_passante_soma_folga_justa_e_folga_do_furo():
+    assert kit.furo_passante(3.0) == pytest.approx(3.6)
+    assert kit.furo_passante(4.0) == pytest.approx(4.6)
+
+
+def test_escareado_de_90_graus_para_parafuso_de_4():
+    m = kit.medidas_escareado(4.0, 4.8)
+    assert m == {"furo_mm": 4.6, "cabeca_mm": 8.4, "escareado_mm": 1.9}
+    assert 4.8 - m["escareado_mm"] >= kit.PELE_MIN_CAMADAS * kit.CAMADA
+
+
+def test_escareado_recusa_peca_fina_e_cabeca_menor_que_o_furo():
+    with pytest.raises(ValueError, match="come a peça"):
+        kit.medidas_escareado(4.0, 2.4)
+    with pytest.raises(ValueError, match="não passa"):
+        kit.medidas_escareado(4.0, 4.8, cabeca_mm=4.0)
+
+
+def test_pendurador_aba_segura_a_cabeca_e_canal_cabe_a_cabeca():
+    m = kit.medidas_pendurador(4.0, 8.0, 2.8, 6.0)
+    assert m["fenda_mm"] == pytest.approx(4.8) and m["entrada_mm"] == pytest.approx(8.8)
+    assert m["fenda_mm"] < 8.0 < m["entrada_mm"]       # haste corre, cabeça não sai
+    assert m["z_mm"][2] - m["z_mm"][1] > 2.8
+    assert all(_em_camadas(z) for z in m["z_mm"])
+    assert 6.0 - m["z_mm"][2] >= kit.PELE_MIN_CAMADAS * kit.CAMADA - 1e-9
+
+
+def test_pendurador_recusa_placa_fina():
+    with pytest.raises(ValueError, match="teto"):
+        kit.medidas_pendurador(espessura_mm=4.8)
+
+
+def test_pino_em_d_e_furo_com_folga_por_lado():
+    m = kit.medidas_pino(6.0)
+    assert m["altura_mm"] == pytest.approx(9.0)            # 1,5 × diâmetro
+    assert m["furo_diametro_mm"] - m["diametro_mm"] == pytest.approx(2 * kit.FOLGA_JUSTA)
+    assert m["furo_chato_mm"] - m["chato_mm"] == pytest.approx(kit.FOLGA_JUSTA)
+    assert m["chato_mm"] < m["diametro_mm"] / 2            # a face plana existe
+    assert m["furo_mm"] > m["altura_mm"] and _em_camadas(m["furo_mm"])
+
+
+def test_pino_recusa_fino_e_furo_que_nao_cabe():
+    with pytest.raises(ValueError, match="quebra"):
+        kit.medidas_pino(2.0)
+    with pytest.raises(ValueError, match="teto"):
+        kit.medidas_pino(6.0, espessura_mm=9.6)
+
+
+def test_encaixes_no_fusion_cortam_so_o_corpo_dado():
+    assert "participantBodies" in FONTE
+    for nome in ("bolsao_ima", "inserto_porca", "furo_escareado", "pendurador",
+                 "pino_alinhamento"):
+        assert callable(getattr(kit, nome))

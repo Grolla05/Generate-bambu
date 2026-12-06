@@ -28,6 +28,8 @@ TEXTO_PROP_MAX = 0.6     # letra <= 60% da altura livre
 COR_BASE = '#c0392b'
 COR_TEXTO = '#ffffff'
 CHANFRO_BASE = 0.5     # aresta de baixo, contra o pé de elefante; 0 desliga
+ACABAMENTO_TOPO = 'fillet'  # aresta de cima: 'fillet', 'chanfro' ou 'nenhum'
+ACABAMENTO_MM = 0.8    # menor que MARGEM: o nome não fica sobre a curva
 # ----------------------------------------------------------------------------
 
 HELPERS = r'<pasta da skill>/helpers'   # o agente troca pela pasta real da skill
@@ -92,6 +94,7 @@ def run(context):
     fi.edgeSetInputs.addConstantRadiusEdgeSet(cantos, VI.createByString(f'{RAIO_CANTO} mm'), True)
     root.features.filletFeatures.add(fi)
     kit.chanfro_base(base, CHANFRO_BASE, BASE_CAMADAS * CAMADA)
+    kit.acabamento_topo(base, ACABAMENTO_TOPO, ACABAMENTO_MM, MARGEM, BASE_CAMADAS * CAMADA)
     kit.colorir(base, COR_BASE)
 
     sk2 = root.sketches.add(kit.plano_em(root, 'base'))
