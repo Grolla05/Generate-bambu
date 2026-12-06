@@ -319,7 +319,7 @@ def run(context):
     def slot_de(b):
         m = re.match(RE_SLOT, b.name)
         return int(m.group(1)) if m else 0
-    trocas = {}
+    trocas, subir = {}, {}
     for i, a in enumerate(corpos if cam else []):
         for b in corpos[i + 1:]:
             sa, sb = slot_de(a), slot_de(b)
@@ -332,12 +332,71 @@ def run(context):
             if separados and comum > cam / 2:
                 par = f'slot{min(sa, sb)} x slot{max(sa, sb)}'
                 trocas[par] = max(trocas.get(par, 0), round(comum / cam))
+            # corpo que começa dentro da altura do outro e passa do topo: dá para subir
+            for (s1, C), (s2, D) in (((sa, A), (sb, B)), ((sb, B), (sa, A))):
+                if not separados and D.minPoint.z - 1e-6 <= C.minPoint.z < D.maxPoint.z - cam / 2 \
+                        and C.maxPoint.z > D.maxPoint.z + cam / 2:
+                    n = round((D.maxPoint.z - C.minPoint.z) / cam)
+                    subir[(s1, s2)] = max(subir.get((s1, s2), (0, 0)),
+                                          (n, round(D.maxPoint.z * 10, 3)))
     for par, n in sorted(trocas.items()):
         avisos.append(f'troca por região em {n} camadas ({par}): peças separadas na mesma '
                       'altura; mesma cor ou duas placas economizam purga')
+    # bandas de cor: um corpo sólido ocupa toda a altura da própria caixa, então a
+    # união das faixas de z de cada slot diz que cores cada camada tem. Camada com
+    # mais de uma cor troca por região (cara); mudar de cor entre camadas é uma troca só.
+    faixas, por_camada, sugestoes = {}, [], []
+    for b in corpos if cam else []:
+        if slot_de(b):
+            faixas.setdefault(slot_de(b), []).append([b.boundingBox.minPoint.z,
+                                                      b.boundingBox.maxPoint.z])
+    for s, lista in faixas.items():
+        juntas = []
+        for z0, z1 in sorted(lista):
+            if juntas and z0 <= juntas[-1][1] + 1e-6:
+                juntas[-1][1] = max(juntas[-1][1], z1)
+            else:
+                juntas.append([z0, z1])
+        faixas[s] = juntas
+    if faixas:
+        z_base = min(f[0][0] for f in faixas.values())
+        n_cam = round((max(f[-1][1] for f in faixas.values()) - z_base) / cam)
+        por_camada = [{s for s, fx in faixas.items()
+                       if any(z0 < z_base + (k + 0.5) * cam < z1 for z0, z1 in fx)}
+                      for k in range(n_cam)]
+    multicor = sum(len(c) > 1 for c in por_camada)
+    custo = {None: 0}    # menor nº de trocas terminando em cada cor; a camada começa
+    for cs in por_camada:    # pela cor em que a anterior terminou
+        if cs:
+            custo = {e: min(t + len(cs) - (c is None or c in cs) + (e == c and len(cs) > 1)
+                            for c, t in custo.items())
+                     for e in cs}
+    trocas_est = min(custo.values())
+    if multicor:
+        avisos.append(f'{multicor} de {len(por_camada)} camadas com mais de uma cor '
+                      f'(~{trocas_est} trocas de filamento): troca por região é a cara')
+    for (s1, s2), (n, topo) in sorted(subir.items()):
+        sugestoes.append(f'slot{s1} começa {n} camada(s) abaixo do topo do slot{s2}: '
+                         f'comece em z = {topo} mm (por cima) e corte essas trocas')
+    por_cor = {}
+    for s, usadas in cores.items():
+        if len(usadas) == 1:
+            por_cor.setdefault(next(iter(usadas)), []).append(s)
+    for cor, ss in sorted(por_cor.items()):
+        if len(ss) > 1:
+            sugestoes.append(f'{", ".join(f"slot{s}" for s in sorted(ss))} com a mesma cor '
+                             f'{cor}: junte num slot só')
+    if multicor > max(trocas.values(), default=0) and not subir:
+        sugestoes.append('menos trocas: cada cor numa faixa de z própria, começando onde a '
+                         'anterior termina (quadro/brasão em camadas, relevo por cima)')
     print(json.dumps(dict(ok=not erros, erros=erros, avisos=avisos, corpos=out,
                           total_mm=tudo, n_slots=len(cores), interferencias=interf,
-                          trocas_por_regiao=trocas),
+                          trocas_por_regiao=trocas, camadas=len(por_camada),
+                          camadas_multicor=multicor, trocas_estimadas=trocas_est,
+                          faixas_z={f'slot{s}': [[round(z0 * 10, 3), round(z1 * 10, 3)]
+                                                 for z0, z1 in fx]
+                                    for s, fx in sorted(faixas.items())},
+                          sugestoes=sugestoes),
                      ensure_ascii=False))
 ```
 
@@ -348,6 +407,16 @@ interferência; volume sobreposto conta, e é defeito: cor misturada na mesma re
 Peças que não se tocam, de slots diferentes, na mesma faixa de altura (caixa e tampa
 lado a lado em duas cores) viram aviso `troca por região em N camadas`: diga o custo
 no 1e e sugira a mesma cor ou duas placas.
+
+Bandas de cor: `faixas_z` traz, por slot, as faixas de altura em mm (corpos do mesmo
+slot que se emendam viram uma faixa só); `camadas_multicor` conta as camadas com mais
+de uma cor, encostadas ou não; `trocas_estimadas` é o menor número de trocas de
+filamento que essas faixas permitem, contando também a troca entre faixas. Vem da
+caixa de cada corpo: sólido conexo ocupa toda a altura da própria caixa. Com camada
+multicor, um aviso dá o total, e `sugestoes` traz o rearranjo que cabe: subir o slot
+que começa abaixo do topo de outro, juntar slots da mesma cor, ou cada cor na sua
+faixa de z. Cor embutida rente (F1) não recebe "subir": as camadas multicor dela são
+o preço do acabamento.
 
 ---
 

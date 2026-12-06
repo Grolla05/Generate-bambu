@@ -203,7 +203,11 @@ prefixo `slotN_`; alturas em múltiplos de camada; peça inteira dentro do limit
 máquina; slots dentro de `maquina.slots`, com uma cor por slot; **nenhuma
 interferência** entre corpos;
 nenhuma cor padrão do Fusion. Qualquer item em `erros` é defeito de geometria, não
-opinião — conserte antes de mostrar.
+opinião — conserte antes de mostrar. Ele também conta as **bandas de cor**:
+`camadas_multicor` (camadas com mais de uma cor) e `trocas_estimadas`, com
+`sugestoes` de rearranjo. Troca por altura é barata, por região é cara
+(`fdm-a1.md`): se a sugestão couber no pedido (subir o relevo para o topo da base,
+juntar slots da mesma cor), aplique antes de mostrar; se mudar o desenho, ofereça no 1e.
 
 Depois, a **imprimibilidade**: exporte um 3MF temporário (mesma receita do passo 3,
 para `<pasta_saida>/_validar.3mf`) e rode
@@ -242,7 +246,9 @@ conferir esses pontos no Fusion. Então salve o documento no projeto de
 **1e. Escreva o texto curto:** diga que a peça está aberta no Fusion para ele
 girar e inspecionar; o que é em uma frase; **dimensões finais em mm** nos três
 eixos; cada slot com o nome do filamento (`PLA Jade White`), altura e número de
-camadas; os ajustes de camada que houve; e os avisos que importam, incluindo os de imprimibilidade do 1c.
+camadas; os ajustes de camada que houve; quantas camadas têm mais de uma cor e as
+trocas estimadas (com zero, diga que a cor só troca por altura); e os avisos que
+importam, incluindo os de imprimibilidade e as sugestões de rearranjo do 1c.
 
 ---
 
@@ -420,7 +426,7 @@ não tem essa trava.
 | Peça | Como no Fusion |
 |---|---|
 | Placa, letreiro, chaveiro, ímã, porta-copo | sketch + extrusão; relevo de cor como corpo novo num plano deslocado |
-| Quadro/brasão em camadas | uma extrusão por cor, cada uma num plano `N * camada` acima |
+| Quadro/brasão em camadas | uma extrusão por cor, cada uma num plano `N * camada` acima: uma troca por faixa |
 | Texto | `sketchTexts` + extrusão; uma letra por corpo, mesmo `slotN_` |
 | Vaso, pote, cúpula, anel | `revolveFeatures` com o perfil da parede (no plano XZ, Y do sketch = −Z) |
 | Caixa, copo, estojo | extrusão + `shellFeatures` |

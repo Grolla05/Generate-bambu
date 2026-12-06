@@ -117,7 +117,16 @@ resistência ganha em peça funcional; acabamento ganha em peça decorativa.
 - Troca de cor gasta purga e tempo: 4 cores numa peça pequena pode dobrar a
   duração. Avise quando passar de 2 cores.
 - Troca **por altura** é bem mais barata que troca **por região** na mesma
-  camada.
+  camada: cor que começa onde a outra termina custa **uma** troca na faixa toda;
+  duas cores na mesma camada custam uma troca **por camada**, cada uma com purga
+  (~140 mm³ na torre). Relevo de 7 camadas por cima da base: 1 troca. O mesmo
+  relevo começando 10 camadas dentro da base: ~11 trocas.
+- Desenhe em **bandas de z**: quadro e brasão em camadas, cada cor numa faixa
+  (uma extrusão por cor, a próxima começando no topo da anterior); peça listrada
+  com uma troca por faixa. Peças separadas na mesma placa em cores diferentes
+  (caixa e tampa) trocam por região em toda camada comum: mesma cor ou duas placas.
+- A validação 1c conta `camadas_multicor` e `trocas_estimadas` e sugere o
+  rearranjo; o número vai no texto do 1e.
 
 ---
 
