@@ -13,6 +13,7 @@ de ninguém vai para o Blender (caso B).
 | Lembrancinha plana personalizada, em lote na mesma mesa | extrusão + padrão retangular (`rectangularPatternFeatures`) |
 | Quadro/brasão em relevo por camadas, multicor | uma extrusão por cor, em planos `N * camada` |
 | Texto em relevo ou gravado | `sketchTexts` + extrusão ou corte |
+| Logo ou desenho do **próprio usuário** em SVG ou DXF (dele ou licenciado) | importado como sketch (`kit.importar_desenho`, `modelos/logo_relevo.py`) + extrusão por cor |
 | Porta-copo, base, stencil, gabarito | extrusão + corte |
 | Engrenagem de dentes retos | perfil evolvente no sketch (spline por pontos) + extrusão + padrão circular |
 | Vaso, pote, cúpula, anel, polia, bocal | `revolveFeatures` |
@@ -29,6 +30,8 @@ de ninguém vai para o Blender (caso B).
 |---|---|---|
 | Rosto, corpo, animal realista, estátua | forma arbitrária: não existe fórmula | caso B abaixo |
 | Carro de marca, personagem, mascote, logo de time | design de terceiro — e estilizar não resolve | caso A abaixo |
+| SVG ou DXF de logo de terceiro (marca, time, personagem, outra empresa) | ter o arquivo pronto não muda a autoria | caso A abaixo |
+| Desenho que o usuário pede para você gerar em SVG | a skill não gera SVG: a geometria nasce no Fusion | modelar por script, ou importar o arquivo **dele** |
 | Mais cores que `maquina.slots` | são 4 slots no AMS e no AMS Lite | reduzir paleta, ou pintar à mão no acabamento |
 | Peça maior que `maquina.limite_mm` | não cabe na mesa (250 mm na A1 e P1S, 175 mm na A1 mini) | partir em módulos (`fdm-a1.md`) |
 | Litofania ou relevo de foto da internet, de artista ou com personagem | a imagem é de outra pessoa | caso A; foto do próprio usuário (ou licenciada) sai no Blender (`blender-api.md`) |
@@ -87,6 +90,22 @@ Ofereça, nesta ordem:
 
 Diga isso em uma linha, sem sermão, e siga. Em contexto de venda a linha é
 mais firme que em contexto de uso próprio, e vale nomear a diferença.
+
+### Logo do usuário em arquivo (SVG, DXF)
+
+A regra do SVG proíbe **gerar** SVG no lugar de modelar. Importar o arquivo que o
+**usuário entregou** é outra coisa: o desenho vira sketch no Fusion
+(`importManager.createSVGImportOptions` / `createDXF2DImportOptions`), e a peça nasce
+lá, por script, com o contrato de sempre. Mas só passa nesta triagem:
+
+- **Pode:** o logo da loja ou da marca dele, um desenho que ele fez, ou um arquivo com
+  licença que cobre o uso (venda, se for vender). Pergunte de onde vem antes de abrir.
+- **Não pode:** marca, time, personagem ou logo de outra empresa, ainda que o usuário
+  tenha o arquivo, ainda que "seja só para mim". É o caso A: ofereça as saídas de cima.
+- **Nunca:** você escrever, desenhar, vetorizar ou baixar o SVG por ele. Sem arquivo do
+  usuário, a peça é modelada por script (texto, forma geométrica), não importada.
+
+Na dúvida sobre a autoria, pergunte; não presuma que é dele por estar no computador dele.
 
 ### Caso B — a forma é arbitrária, mas de ninguém
 

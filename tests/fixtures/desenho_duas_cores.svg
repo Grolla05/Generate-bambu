@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Fixture de teste da importação (F7, #74): um quadrado e um círculo em duas cores de
+     preenchimento, escritos à mão. Só testa o código de importação; não é logo nem
+     substitui modelagem. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="30mm" viewBox="0 0 40 30">
+  <style>.fundo { fill: #0A2989; }</style>
+  <g>
+    <rect class="fundo" x="5" y="2" width="26" height="26"/>
+  </g>
+  <circle cx="18" cy="15" r="7" style="fill:#fff"/>
+  <path d="M 33 4 L 38 4 L 38 26 L 33 26 Z" fill="#0a2989"/>
+</svg>

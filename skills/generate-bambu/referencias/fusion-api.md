@@ -916,6 +916,69 @@ nervuras e canais seguindo a spline (o script recusa e pede `'lisa'` ou `'faceta
 
 ---
 
+## Desenho do usuário (SVG/DXF) como sketch
+
+Só com arquivo que o **usuário entregou** e cuja autoria passou pela triagem (logo dele
+ou licenciado; caso A de `limites.md`). A skill não gera o SVG: importa, e a peça nasce
+no Fusion como qualquer outra. Ponto de partida pronto: `modelos/logo_relevo.py` (placa
+com o desenho em relevo ou embutido, uma cor por grupo).
+
+```python
+plano = kit.plano_em(root, 'base')                     # topo da placa
+d = kit.importar_desenho(root, ARQUIVO, plano, 60.0)   # 60 mm de largura, proporção mantida
+if d['nivel_traco'] == 'erro':                          # traço < 0,4 mm: não imprime
+    raise RuntimeError(d['aviso_traco'])
+slots, aviso = kit.slots_dos_grupos(d['grupos'], CORES, '#FFFFFF', '#000000', 4)
+corpos = kit.extrudar_grupos(root, [g['perfis'] for g in d['grupos']], 'relevo')
+# 'embutido': corpos = kit.embutir_grupos(placa, perfis, 4), depois do acabamento_topo
+for grupo, s in zip(corpos, slots):
+    for i, b in enumerate(grupo):
+        b.name = f'slot{s["slot"]}_desenho_{i + 1}'
+        kit.colorir(b, s['cor'])
+```
+
+Por dentro:
+
+- **SVG:** `importManager.createSVGImportOptions(caminho)` e `importToTarget(opcoes,
+  sketch)`: o alvo é o sketch, criado antes no plano. As cores saem do arquivo, não do
+  Fusion: `kit.grupos_svg(texto)` lê o `fill` de cada forma (atributo, `style`, `<style>`
+  com `.classe`, herdado do `<g>`; sem `fill`, preto) ou, com duas camadas do Inkscape ou
+  mais, a camada. Cada grupo é importado de uma cópia temporária do SVG só com as formas
+  dele (`kit.svg_do_grupo`), com o mesmo `viewBox` e as mesmas transformações: o Fusion
+  mantém as coordenadas do arquivo (px a 96 dpi), então os grupos caem alinhados.
+  `<text>`, `<image>` e `<use>` ficam de fora com aviso (texto precisa virar curva antes).
+- **DXF:** `createDXF2DImportOptions(caminho, plano)` e `importToTarget(opcoes, root)`:
+  um sketch por layer em `opcoes.results`, e o nome da layer é a chave do grupo (`CORES`
+  leva a layer ao filamento). `isSingleSketchResult = True` junta tudo.
+- **Escala:** caixa de todas as curvas, fator `LARGURA_MM / largura`
+  (`kit.escala_desenho`) e o centro em (0, 0). `Sketch.copy(curvas, matriz, novo)` para
+  um sketch novo, e o importado é apagado. Não use `Sketch.move` aqui: ele só aceita
+  escala uniforme (a célula 2,2 da matriz também), e as linhas e os pontos importados vêm
+  fixos (`isFixed`), com o ponto em (0, 0) preso à origem; o `move` devolve `True` sem
+  mexer neles.
+- **Perfis cheios:** o Fusion divide o desenho em regiões, e o furo do "o" também vira
+  perfil. `kit.perfis_cheios` conta quantos contornos de fora cercam um ponto interno de
+  cada perfil: par é cheio, ímpar é furo (regra par-ímpar; num SVG `nonzero` com os
+  subcaminhos no mesmo sentido, um furo pode sair cheio).
+- **Traço mínimo:** `kit.traco_dos_perfis` estima 2 × área / perímetro por mancha
+  (perfis que dividem curva são uma mancha só), a mesma conta da tabela de fontes (D5):
+  exato numa tira, por baixo num bloco. Abaixo de 0,8 mm vem `aviso_traco`; abaixo de
+  0,4 mm, `nivel_traco: 'erro'`, com `largura_sugerida_mm`. A medida de verdade continua
+  a do `scripts/validar.py`, no 3MF.
+- **Cores e slots:** `kit.slots_dos_grupos` põe a base no slot 1 e cada filamento num
+  slot; grupo com o mesmo filamento divide o slot; mais cores que `SLOTS` para com erro.
+  Cor tirada do arquivo vem com aviso: passe por `cores.py snap` e grave em `CORES`.
+- **Sobreposição:** o que o arquivo pinta depois fica por cima. `kit.extrudar_grupos`
+  corta o corpo de cada grupo pelos dos grupos seguintes (Combine `Cut`, mantendo as
+  ferramentas; o `bodies` do Combine traz as ferramentas junto, e elas ficam de fora da
+  lista). A validação 1c dá `interferencias: []`.
+
+Conferido no Fusion em 06/12/2026 com as fixtures de `tests/fixtures/` (quadrado,
+barra e círculo em duas cores no SVG; quadrado e círculo em duas layers no DXF): relevo e
+embutido com `ok: true` na validação.
+
+---
+
 ## Placa de calibração
 
 Uma vez, antes de confiar nas medidas de encaixe. ~12 g, ~40 min.

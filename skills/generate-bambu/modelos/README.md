@@ -20,7 +20,8 @@ na validação de `referencias/fusion-api.md`, com os parâmetros padrão. Refei
 duas linhas), `letreiro_pe.py` (`'bolo'` e `'mesa'`), `medalha.py` (ímã embutido e argola) e o
 `organizador_gaveta.py` com `EMPILHAVEL` rodaram com `ok: true` em 06/12/2026 (#71).
 O `organizador_gaveta.py` rodou com `ok: true` em 06/12/2026, com os cantos internos da #63, e
-com o fundo vazado da #73. O esqueleto do `porta_cartao.py` passa nos testes, mas falta a
+com o fundo vazado da #73. O `logo_relevo.py` rodou com `ok: true` em 06/12/2026 (#74), em
+relevo e embutido, com as fixtures de `tests/fixtures/` (SVG em duas cores, DXF em duas layers). O esqueleto do `porta_cartao.py` passa nos testes, mas falta a
 rodada no Fusion com `ok: true` na validação: na primeira vez que usá-lo, rode, valide e confira
 as vistas antes de mostrar.
 
@@ -40,6 +41,7 @@ as vistas antes de mostrar.
 | `plaquinha_mesa.py` | plaquinha 100 × 45 mm reclinada em dois pés de encaixe, nome em duas linhas | 1 placa + pés, 2 texto | `TEXTO`, `LARGURA`, `FOLGA`, `RASGO_CAMADAS`, `ANGULO`, `FACE_NA_MESA` | rasgo do pé = espessura da placa + 2 × folga, inclinado até 45° (sem suporte), tudo deitado na mesma placa; recusa ângulo que tomba o pé; com `FACE_NA_MESA`, só a placa vira |
 | `letreiro_pe.py` | topo de bolo ou letreiro em pé: letras unidas por barra, 140 mm | 1 estrutura (+ pés), 2 face | `TEXTO`, `MODO`, `LARGURA`, `ALTURA_TEXTO`, `BARRA`, `PALITO`, `COR_FACE` | impresso deitado (letra nenhuma em balanço); barra pega a linha de base de todas as letras e recusa pedaço solto (pingo, acento); `'bolo'` com palitos pontudos, `'mesa'` com pés de rasgo |
 | `medalha.py` | medalha ou ímã de geladeira Ø70 com borda, texto em arco e nome | 1 disco, 2 borda + textos | `TEXTO`, `TEXTO_ARCO`, `DIAMETRO`, `IMA`, `IMA_MODO`, `ARGOLA` | ímã embutido no centro com a camada da pausa no JSON (`pausa_camada`, `mensagem_ima`); texto embutido recusado se comer o teto do ímã; argola opcional para fita |
+| `logo_relevo.py` | logo ou desenho do **próprio usuário** (SVG ou DXF) sobre placa arredondada, 60 mm de largura | 1 placa, 2 em diante uma por cor (ou camada) do arquivo | `ARQUIVO`, `LARGURA_MM`, `MARGEM`, `CORES`, `UMA_COR`, `ESTILO_COR`, `CHANFRO_BASE`, `ACABAMENTO_TOPO` | só com autoria triada (logo dele ou licenciado); para com erro se `ARQUIVO` for o marcador ou não existir; escala mantendo a proporção; furo do "o" não vira área; o que o arquivo pinta por cima corta o de baixo (sem interferência); traço < 0,4 mm para com a largura que resolve, < 0,8 mm avisa; mais cores que `SLOTS` para com erro |
 
 ## Regras dos modelos
 
@@ -116,6 +118,14 @@ as vistas antes de mostrar.
   primeira camada descola. A primeira camada multicor pede limpeza de bico entre as
   cores (a A1 faz). Na conferência visual, a vista do fundo (`back`, com Y para cima)
   mostra a face decorada; a placa sai sem `CONTORNO_MM` (só existe em relevo).
+- **Desenho do usuário** (SVG ou DXF): `kit.importar_desenho(root, ARQUIVO, plano,
+  LARGURA_MM, UMA_COR)` importa como sketch, escala e separa os perfis por cor de
+  preenchimento (ou camada do Inkscape, ou layer do DXF); `kit.slots_dos_grupos()` dá o slot
+  e o filamento de cada grupo, `kit.extrudar_grupos()` ou `kit.embutir_grupos()` fazem os
+  corpos. Só com arquivo que o usuário entregou e cuja autoria passou pela triagem do passo
+  0 (logo dele ou licenciado, caso A de `referencias/limites.md`): a skill não gera o SVG.
+  O `ARQUIVO` fica como marcador no modelo e o script para com erro se não for trocado.
+  Receita em `referencias/fusion-api.md` (seção *Desenho do usuário*).
 - Medidas em **mm** no bloco de parâmetros; o script converte para centímetro.
 - Altura nunca entra solta: é `*_CAMADAS`, multiplicada por 0,12 mm.
 - Uma cor por slot. Mudar a cor de um elemento para outra já usada move o corpo de

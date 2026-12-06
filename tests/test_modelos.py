@@ -246,9 +246,10 @@ def test_modelo_com_estilo_cor_chama_embutir(arquivo):
     assert ("kit.estilo_embutido(ESTILO_COR)" in codigo
             or "estilo = kit.estilo_da_face(ESTILO_COR, FACE_NA_MESA)" in codigo)
     run = _funcao(codigo, "run")
-    assert "kit.embutir(" in run
+    embutir = re.compile(r"kit\.embutir(_grupos)?\(")   # _grupos: desenho importado (#74)
+    assert embutir.search(run)
     # o fillet do topo vem antes: o embutido não pode cair em cima da curva
-    assert "kit.embutir(" in run.split("kit.acabamento_topo(", 1)[1]
+    assert embutir.search(run.split("kit.acabamento_topo(", 1)[1])
 
 
 @pytest.mark.parametrize("arquivo", ARQUIVOS, ids=lambda a: a.name)
@@ -458,3 +459,19 @@ def test_vaso_reto_por_padrao_e_spline_da_issue_passa_no_balanco():
     for chamada in ("sketchFittedSplines.add(", "kit.amostrar_curva(", "kit.secoes_torcidas(",
                     "kit.checar_balanco_curva(", "spiral_mode"):
         assert chamada in codigo
+
+
+def test_logo_relevo_so_importa_o_arquivo_do_usuario():
+    """F7 (#74): o modelo importa o SVG/DXF do usuário, nunca traz um desenho embutido."""
+    codigo = _codigo(MODELOS / "logo_relevo.py")
+    assert _param(codigo, "ARQUIVO").startswith("<"), "marcador: o agente troca pelo arquivo"
+    assert _param(codigo, "ESTILO_COR") == "relevo"
+    assert _param(codigo, "UMA_COR") is False and _param(codigo, "CORES") == {}
+    run = _funcao(codigo, "run")
+    # para antes de abrir documento se ARQUIVO não foi trocado ou não existe
+    assert run.index("ARQUIVO.startswith('<')") < run.index("kit.documento_novo()")
+    assert run.index("os.path.isfile(ARQUIVO)") < run.index("kit.documento_novo()")
+    assert "kit.importar_desenho(" in run and "kit.slots_dos_grupos(" in run
+    assert "kit.extrudar_grupos(" in run and "kit.embutir_grupos(" in run
+    assert "desenho['nivel_traco'] == 'erro'" in run
+    assert "<svg" not in codigo.lower(), "o modelo não carrega desenho próprio"
