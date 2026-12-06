@@ -42,6 +42,7 @@ ACABAMENTO_TOPO = 'fillet'  # aresta de cima: 'fillet', 'chanfro' ou 'nenhum'
 ACABAMENTO_MM = 0.8    # menor que RECUO: a moldura não fica sobre a curva
 ESTILO_COR = 'relevo'  # 'relevo' (moldura e texto por cima) ou 'embutido' (rentes, liso)
 EMBUTIDO_CAMADAS = 4   # 4 x 0,12 = 0,48 mm de cor embutida (3 a 5)
+FACE_NA_MESA = False   # True: face decorada na mesa (placa texturizada), cor embutida
 # ----------------------------------------------------------------------------
 
 HELPERS = r'<pasta da skill>/helpers'   # o agente troca pela pasta real da skill
@@ -73,6 +74,7 @@ def carregar_kit():
 
 def run(context):
     kit = carregar_kit()
+    estilo = kit.estilo_da_face(ESTILO_COR, FACE_NA_MESA)   # na mesa, sempre embutido
     cm = kit.cm
     app, des, root = kit.documento_novo()
     VI = adsk.core.ValueInput
@@ -99,8 +101,9 @@ def run(context):
     retangulo_arredondado(sk, LARGURA / 2, ALTURA / 2, RAIO_CANTO)
     placa = ext.addSimple(sk.profiles.item(0), VI.createByString('base'), NB).bodies.item(0)
     placa.name = 'slot1_base'
-    kit.chanfro_base(placa, CHANFRO_BASE, BASE_CAMADAS * CAMADA)
-    kit.acabamento_topo(placa, ACABAMENTO_TOPO, ACABAMENTO_MM, RECUO, BASE_CAMADAS * CAMADA)
+    kit.chanfro_base(placa, CHANFRO_BASE, BASE_CAMADAS * CAMADA, FACE_NA_MESA, RECUO)
+    kit.acabamento_topo(placa, ACABAMENTO_TOPO, ACABAMENTO_MM, RECUO, BASE_CAMADAS * CAMADA,
+                        FACE_NA_MESA)
     kit.colorir(placa, COR_BASE)
 
     plano = kit.plano_em(root, 'base')
@@ -112,7 +115,7 @@ def run(context):
     retangulo_arredondado(sk2, fora_l, fora_a, r_fora)
     retangulo_arredondado(sk2, fora_l - MOLDURA, fora_a - MOLDURA, max(r_fora - MOLDURA, 0))
     anel = kit.perfil_por_area(sk2, maior=False)
-    if kit.estilo_embutido(ESTILO_COR):
+    if kit.estilo_embutido(estilo):
         moldura = kit.embutir(placa, anel, EMBUTIDO_CAMADAS).bodies.item(0)
     else:
         moldura = ext.addSimple(anel, VI.createByString('relevo'), NB).bodies.item(0)
@@ -129,9 +132,9 @@ def run(context):
     livre_l = fora_l - MOLDURA - MARGEM
     livre_a = fora_a - MOLDURA - MARGEM
     area = (-livre_l, -livre_a, livre_l, livre_a)
-    if kit.estilo_embutido(ESTILO_COR) and CONTORNO_MM:
-        raise ValueError('CONTORNO_MM só com ESTILO_COR = relevo: no embutido o texto fica '
-                         'rente e o contorno por cima o cobriria')
+    if kit.estilo_embutido(estilo) and CONTORNO_MM:
+        raise ValueError('CONTORNO_MM só com ESTILO_COR = relevo e FACE_NA_MESA = False: '
+                         'no embutido o texto fica rente e o contorno por cima o cobriria')
     # contorno: base escura das letras deslocada para fora; o texto apoia em cima dele
     contorno = kit.contorno_texto(root, TEXTO, area, FONTE, 'base', 'contorno', CONTORNO_MM,
                                   TEXTO_PROP_MAX, espacamento=ESPACAMENTO)
@@ -146,7 +149,7 @@ def run(context):
     if alt < TEXTO_MIN_MM:
         raise RuntimeError(f'texto a {alt:.1f} mm fica abaixo de {TEXTO_MIN_MM} mm: '
                            'encurte o texto ou aumente LARGURA (ALTURA, se tiver mais linhas)')
-    if kit.estilo_embutido(ESTILO_COR):
+    if kit.estilo_embutido(estilo):
         letras = kit.embutir(placa, texto['texto'], EMBUTIDO_CAMADAS)
     else:
         letras = ext.addSimple(texto['texto'], VI.createByString('relevo'), NB)
@@ -157,6 +160,8 @@ def run(context):
 
     slots = {i + 1: cor for i, cor in enumerate(cores)}
     apoio = COR_CONTORNO if slot_contorno else COR_BASE
+    if FACE_NA_MESA:
+        kit.face_na_mesa(root)   # gira 180° em Y: a cor vai a z = 0
     app.activeViewport.fit()
     print(json.dumps(dict(peca='placa_texto', texto_mm=round(alt, 2),
                           bbox_texto_mm=texto['bbox_mm'], folga_texto_mm=texto['folga_mm'],
@@ -165,8 +170,9 @@ def run(context):
                           aviso_contraste=kit.aviso_contraste(COR_TEXTO, apoio),
                           contorno_mm=contorno['mm'], aviso_contorno=contorno['aviso'],
                           total_mm=[LARGURA, ALTURA,
-                                    round((BASE_CAMADAS + (ESTILO_COR == 'relevo') * (
+                                    round((BASE_CAMADAS + (estilo == 'relevo') * (
                                         RELEVO_CAMADAS + (CONTORNO_CAMADAS if slot_contorno
                                                           else 0))) * CAMADA, 2)],
-                          estilo_cor=ESTILO_COR,
+                          estilo_cor=estilo, face_na_mesa=FACE_NA_MESA,
+                          aviso_face=kit.aviso_face_na_mesa(FACE_NA_MESA, FONTE, alt),
                           slots=slots), ensure_ascii=False))
