@@ -46,8 +46,11 @@ na primeira vez que usar uma delas, rode, valide e confira as vistas antes de mo
 - Uma cor por slot. Mudar a cor de um elemento para outra já usada move o corpo de
   slot só onde o script prevê (`placa_texto.py`); nos outros, mantenha as cores
   diferentes por slot.
-- Texto encolhe até caber e para com erro abaixo de `TEXTO_MIN_MM` (6 mm, o mínimo
-  de `fdm-a1.md` para relevo).
+- Texto: `kit.texto_que_cabe()` mede a bounding box na **largura e na altura real**
+  (acento e descendente contam), limita a letra a `TEXTO_PROP_MAX` (60 %) da altura
+  livre e centra pela forma, não pela linha de base. Para com erro abaixo de
+  `TEXTO_MIN_MM` (6 mm, o mínimo de `fdm-a1.md` para relevo). O JSON traz
+  `bbox_texto_mm` e `folga_texto_mm` (sobra até a borda da área livre).
 - Na conferência, o Fusion com **Y para cima** mostra o topo da peça na vista
   `front`, não em `top`.
 

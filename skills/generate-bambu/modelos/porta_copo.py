@@ -25,6 +25,7 @@ RELEVO_CAMADAS = 6     # 6 x 0,12 = 0,72 mm
 CHANFRO = 0.6
 FONTE = 'Arial Black'
 TEXTO_MIN_MM = 6.0
+TEXTO_PROP_MAX = 0.6     # letra <= 60% da altura livre
 COR_BASE = '#2d6a4f'
 COR_RELEVO = '#f1c40f'
 # ----------------------------------------------------------------------------
@@ -99,17 +100,19 @@ def run(context):
     anel.name = 'slot2_borda'
     kit.colorir(anel, COR_RELEVO)
 
-    alt = None
+    alt, texto = None, {}
     if TEXTO:
         # retângulo inscrito no miolo: largura 2·r·cos30, altura r (folgado)
         r_livre = r_dentro - MARGEM
         meia = r_livre * 0.866
         sk3 = root.sketches.add(plano)
-        txt, alt = kit.texto_que_cabe(sk3, TEXTO, -meia, meia, r_livre, FONTE)
+        area = (-meia, -r_livre / 2, meia, r_livre / 2)
+        texto = kit.texto_que_cabe(sk3, TEXTO, area, FONTE, TEXTO_PROP_MAX)
+        alt = texto['altura_mm']
         if alt < TEXTO_MIN_MM:
             raise RuntimeError(f'texto a {alt:.1f} mm fica abaixo de {TEXTO_MIN_MM} mm: '
                                'encurte o texto ou aumente DIAMETRO')
-        letras = ext.addSimple(txt, VI.createByString('relevo'), NB)
+        letras = ext.addSimple(texto['texto'], VI.createByString('relevo'), NB)
         for i in range(letras.bodies.count):
             b = letras.bodies.item(i)
             b.name = f'slot2_texto_{i + 1}'
@@ -117,6 +120,8 @@ def run(context):
 
     app.activeViewport.fit()
     print(json.dumps(dict(peca='porta_copo', texto_mm=alt and round(alt, 2),
+                          bbox_texto_mm=texto.get('bbox_mm'),
+                          folga_texto_mm=texto.get('folga_mm'),
                           total_mm=[DIAMETRO, DIAMETRO,
                                     round((BASE_CAMADAS + RELEVO_CAMADAS) * CAMADA, 2)],
                           slots={1: COR_BASE, 2: COR_RELEVO}), ensure_ascii=False))
