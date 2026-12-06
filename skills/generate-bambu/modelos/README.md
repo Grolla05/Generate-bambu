@@ -46,6 +46,17 @@ na primeira vez que usar uma delas, rode, valide e confira as vistas antes de mo
   chanfro esconde a rebarba. Vai logo depois da base, do fillet vertical e do shell,
   antes das camadas de cor; em todo corpo que toca a mesa (caixa e tampa, placa e
   pés). A validação 1c avisa aresta de baixo sem chanfro.
+- A aresta de **cima** também não fica viva (corta a mão, lasca e marca as camadas):
+  `kit.acabamento_topo(corpo, ACABAMENTO_TOPO, ACABAMENTO_MM, margem, espessura)`, com
+  `ACABAMENTO_TOPO = 'fillet' | 'chanfro' | 'nenhum'` no bloco de parâmetros (fillet de
+  0,5 a 1 mm, chanfro de 0,4 a 0,6 mm). Pega as arestas do plano mais alto do corpo
+  (contorno, furo, rasgo, boca da caixa). Vai depois do fillet vertical, do shell e do
+  `chanfro_base`, e **antes** de qualquer relevo: o raio precisa ser menor que a margem
+  até o relevo (`RECUO`, `MARGEM`), senão o relevo fica pendurado sobre a curva, e o
+  kit para com erro. Onde o relevo encosta na beira (borda e encosto do
+  `porta_cartao.py`), o acabamento vai no topo do relevo, não na base. A tampa da
+  `caixa_tampa.py` não leva: a face vista é a de baixo (chanfro de base) e a ponta da
+  aba é da #64. O `vaso.py` fica de fora: a boca dele é da #67.
 - Medidas em **mm** no bloco de parâmetros; o script converte para centímetro.
 - Altura nunca entra solta: é `*_CAMADAS`, multiplicada por 0,12 mm.
 - Uma cor por slot. Mudar a cor de um elemento para outra já usada move o corpo de

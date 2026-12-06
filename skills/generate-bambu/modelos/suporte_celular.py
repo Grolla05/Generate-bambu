@@ -25,6 +25,8 @@ BORDA = 12.0           # altura da borda da frente
 LARGURA_CAMADAS = 584  # 584 x 0,12 = 70,08 mm (impresso de lado: é a altura em Z)
 COR = '#34495e'
 CHANFRO_BASE = 0.5     # aresta de baixo, contra o pé de elefante; 0 desliga
+ACABAMENTO_TOPO = 'chanfro'  # aresta de cima: 'fillet', 'chanfro' ou 'nenhum'
+ACABAMENTO_MM = 0.5    # na lateral de cima, igual ao chanfro de baixo
 # ----------------------------------------------------------------------------
 
 HELPERS = r'<pasta da skill>/helpers'   # o agente troca pela pasta real da skill
@@ -96,6 +98,7 @@ def run(context):
     corpo = ext.addSimple(sk.profiles.item(0), VI.createByString('largura'), NB).bodies.item(0)
     corpo.name = 'slot1_suporte'
     kit.chanfro_base(corpo, CHANFRO_BASE, ESPESSURA)
+    kit.acabamento_topo(corpo, ACABAMENTO_TOPO, ACABAMENTO_MM, None, ESPESSURA)
     kit.colorir(corpo, COR)
 
     app.activeViewport.fit()

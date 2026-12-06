@@ -22,6 +22,8 @@ COLUNAS = 3
 LINHAS = 2
 COR = '#16a085'
 CHANFRO_BASE = 0.5     # aresta de baixo, contra o pé de elefante; 0 desliga
+ACABAMENTO_TOPO = 'fillet'  # aresta de cima: 'fillet', 'chanfro' ou 'nenhum'
+ACABAMENTO_MM = 0.6    # na borda e nas divisórias; menor que meia parede
 # ----------------------------------------------------------------------------
 
 HELPERS = r'<pasta da skill>/helpers'   # o agente troca pela pasta real da skill
@@ -102,6 +104,8 @@ def run(context):
         di.setDistanceExtent(False, VI.createByString('altura - parede'))
         di.participantBodies = [bandeja]
         ext.add(di)
+    # depois das divisórias: a boca de cada compartimento é um contorno só no topo
+    kit.acabamento_topo(bandeja, ACABAMENTO_TOPO, ACABAMENTO_MM, None, parede)
     kit.colorir(bandeja, COR)
 
     app.activeViewport.fit()

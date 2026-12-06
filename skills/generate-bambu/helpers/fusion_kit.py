@@ -105,6 +105,39 @@ def nome_da_cor(hexcor):
     return 'cor_' + hexcor.lower()
 
 
+# acabamento das arestas de cima (A1): aresta viva corta a mão, lasca e marca as camadas
+ACABAMENTOS = ('fillet', 'chanfro', 'nenhum')
+ACABAMENTO_TOPO = 'fillet'
+ACABAMENTO_MM = 0.8   # fillet 0,5 a 1 mm; chanfro 0,4 a 0,6 mm
+ACABAMENTO_MAX = 1.5
+
+
+def checar_acabamento(modo, mm, margem_mm=None, espessura_mm=None):
+    """Tamanho efetivo do acabamento de topo em mm (0 = nada a fazer).
+
+    `modo` é 'fillet', 'chanfro' ou 'nenhum'; 'nenhum' ou `mm = 0` desligam.
+    `margem_mm` é a distância da beira do topo até o relevo mais próximo (RECUO,
+    MARGEM): o acabamento ocupa `mm` dessa faixa, então precisa ser MENOR que ela,
+    senão o relevo fica pendurado sobre a curva. `espessura_mm` é a medida mais fina
+    que o acabamento come (altura da placa, parede da caixa): como `checar_chanfro`,
+    recusa comer metade dela.
+    """
+    if modo not in ACABAMENTOS:
+        raise ValueError(f'ACABAMENTO_TOPO {modo!r}: use um de {", ".join(ACABAMENTOS)}')
+    if modo == 'nenhum' or mm == 0:
+        return 0
+    if mm < 0 or mm > ACABAMENTO_MAX:
+        raise ValueError(f'{modo} de topo {mm} mm fora de 0 a {ACABAMENTO_MAX} mm')
+    if margem_mm is not None and mm >= margem_mm:
+        raise ValueError(f'{modo} de topo de {mm} mm não cabe na margem de {margem_mm} mm até '
+                         'o relevo: o relevo ficaria pendurado sobre a curva; diminua '
+                         'ACABAMENTO_MM ou aumente a margem (RECUO/MARGEM)')
+    if espessura_mm is not None and mm >= espessura_mm / 2:
+        raise ValueError(f'{modo} de topo de {mm} mm come metade da espessura de '
+                         f'{espessura_mm} mm')
+    return mm
+
+
 # --- funções do Fusion ------------------------------------------------------
 
 def documento_novo():
@@ -191,6 +224,44 @@ def chanfro_base(body, mm=CHANFRO_BASE, espessura_mm=None):
     ci.chamferEdgeSets.addEqualDistanceChamferEdgeSet(
         arestas, adsk.core.ValueInput.createByString(f'{mm} mm'), True)
     return feats.add(ci)
+
+
+def arestas_do_topo(body):
+    """Arestas inteiras no plano de cima do corpo (z máximo): contorno, furo e rasgo."""
+    z = body.boundingBox.maxPoint.z
+    arestas = adsk.core.ObjectCollection.create()
+    for ed in body.edges:
+        bb = ed.boundingBox
+        if abs(bb.minPoint.z - z) < 1e-6 and abs(bb.maxPoint.z - z) < 1e-6:
+            arestas.add(ed)
+    return arestas
+
+
+def acabamento_topo(body, modo=ACABAMENTO_TOPO, mm=ACABAMENTO_MM, margem_mm=None,
+                    espessura_mm=None):
+    """Fillet ou chanfro nas arestas do topo de `body` (aresta viva corta e lasca).
+
+    Chame depois do fillet vertical, do shell e de `chanfro_base`, e ANTES de
+    qualquer relevo ou camada de cor por cima: depois, o relevo pode ficar
+    pendurado sobre a curva. `margem_mm` é a distância da beira até o relevo e
+    `espessura_mm`, a medida mais fina comida (ver `checar_acabamento`). 'nenhum' ou
+    `mm = 0` não fazem nada. Devolve a feature (ou None).
+    """
+    mm = checar_acabamento(modo, mm, margem_mm, espessura_mm)
+    if not mm:
+        return None
+    arestas = arestas_do_topo(body)
+    if arestas.count == 0:
+        raise RuntimeError(f'{body.name}: nenhuma aresta no topo para o acabamento')
+    feats = body.parentComponent.features
+    valor = adsk.core.ValueInput.createByString(f'{mm} mm')
+    if modo == 'fillet':
+        fi = feats.filletFeatures.createInput()
+        fi.edgeSetInputs.addConstantRadiusEdgeSet(arestas, valor, True)
+        return feats.filletFeatures.add(fi)
+    ci = feats.chamferFeatures.createInput2()
+    ci.chamferEdgeSets.addEqualDistanceChamferEdgeSet(arestas, valor, True)
+    return feats.chamferFeatures.add(ci)
 
 
 def texto_que_cabe(sk, texto, area, fonte, prop_max=PROP_TEXTO):

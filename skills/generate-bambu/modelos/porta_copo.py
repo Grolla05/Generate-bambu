@@ -28,6 +28,8 @@ BASE_CAMADAS = 30      # 30 x 0,12 = 3,60 mm
 BORDA_CAMADAS = 12     # 12 x 0,12 = 1,44 mm: o copo apoia aqui
 TEXTO_CAMADAS = 7      # 7 x 0,12 = 0,84 mm, abaixo da borda
 CHANFRO_BASE = 0.6     # aresta de baixo, contra o pé de elefante; 0 desliga
+ACABAMENTO_TOPO = 'fillet'  # aresta de cima: 'fillet', 'chanfro' ou 'nenhum'
+ACABAMENTO_MM = 0.6    # menor que RECUO: a borda não fica sobre a curva
 FONTE = 'Arial Black'
 TEXTO_MIN_MM = 6.0
 TEXTO_PROP_MAX = 0.6     # letra <= 60% da altura livre
@@ -88,6 +90,7 @@ def run(context):
 
     # chanfro só na aresta de baixo (z = 0), antes do relevo
     kit.chanfro_base(disco, CHANFRO_BASE, BASE_CAMADAS * CAMADA)
+    kit.acabamento_topo(disco, ACABAMENTO_TOPO, ACABAMENTO_MM, RECUO, BASE_CAMADAS * CAMADA)
     kit.colorir(disco, COR_BASE)
 
     plano = kit.plano_em(root, 'base')

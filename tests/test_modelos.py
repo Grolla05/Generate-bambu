@@ -171,6 +171,59 @@ def test_modelo_chanfra_a_aresta_de_baixo(arquivo):
     assert "chamferFeatures" not in codigo, "chanfro de base vem do kit"
 
 
+# vaso: a borda de cima é da #67 (perfil arredondado), não do acabamento_topo
+SEM_ACABAMENTO_TOPO = {"vaso.py"}
+
+
+@pytest.mark.parametrize("arquivo", ARQUIVOS, ids=lambda a: a.name)
+def test_modelo_com_acabamento_topo_chama_o_kit(arquivo):
+    codigo = _codigo(arquivo)
+    if arquivo.name in SEM_ACABAMENTO_TOPO and "ACABAMENTO_TOPO" not in codigo:
+        pytest.skip("borda de cima tratada em outra issue")
+    modo = re.search(r"^ACABAMENTO_TOPO = '(\w+)'", codigo, re.MULTILINE)
+    assert modo, "parâmetro ACABAMENTO_TOPO no bloco do topo"
+    assert re.search(r"^ACABAMENTO_MM = [\d.]+", codigo, re.MULTILINE), "parâmetro ACABAMENTO_MM"
+    assert "kit.acabamento_topo(" in codigo
+    run = _funcao(codigo, "run")
+    depois = run.split("kit.acabamento_topo(", 1)[1]
+    assert "filletFeatures" not in depois, "acabamento de topo vem do kit"
+    if "kit.texto_que_cabe(" in run:   # antes do relevo, senão ele fica sobre a curva
+        assert "kit.plano_em(" in depois and "kit.texto_que_cabe(" in depois
+
+
+@pytest.mark.parametrize("arquivo", ARQUIVOS, ids=lambda a: a.name)
+def test_acabamento_padrao_cabe_na_margem(arquivo):
+    """Com os parâmetros padrão, `checar_acabamento` aceita cada chamada do modelo.
+
+    Argumento que depende de variável local de `run` (parede, espessura) fica de fora:
+    esse o Fusion confere ao rodar.
+    """
+    import fusion_kit
+
+    codigo = _codigo(arquivo)
+    if "kit.acabamento_topo(" not in codigo:
+        pytest.skip("sem acabamento de topo")
+    arvore = ast.parse(codigo)
+    nomes = {}
+    for no in arvore.body:
+        if isinstance(no, ast.Assign) and isinstance(no.targets[0], ast.Name):
+            try:
+                nomes[no.targets[0].id] = ast.literal_eval(no.value)
+            except ValueError:
+                pass
+
+    def valor(expr):
+        try:
+            return eval(compile(ast.Expression(expr), arquivo.name, "eval"), {}, dict(nomes))
+        except NameError:
+            return None
+
+    for no in ast.walk(arvore):
+        if (isinstance(no, ast.Call) and getattr(no.func, "attr", None) == "acabamento_topo"):
+            modo, mm, margem, espessura = (valor(a) for a in no.args[1:5])
+            fusion_kit.checar_acabamento(modo, mm, margem, espessura)
+
+
 @pytest.mark.parametrize("arquivo", ARQUIVOS, ids=lambda a: a.name)
 def test_modelo_com_texto_devolve_traco_e_aviso(arquivo):
     codigo = _codigo(arquivo)
