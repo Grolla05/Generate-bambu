@@ -605,6 +605,26 @@ def chanfro_arestas(body, arestas, mm):
     return feats.add(ci)
 
 
+def acabamento_arestas(body, arestas, modo=ACABAMENTO_TOPO, mm=ACABAMENTO_MM):
+    """Fillet ou chanfro de topo (`modo`, `mm`, como `acabamento_topo`) só nas `arestas`.
+
+    Para topo que `acabamento_topo` não pega inteiro: o plano de cima com parte coberta
+    por outra cor (a barra do `letreiro_pe.py`, onde só o que não fica sob a face leva
+    acabamento) ou abaixo do plano mais alto (divisória rebaixada do organizador
+    empilhável). 'nenhum', `mm = 0` ou nenhuma aresta não fazem nada. Devolve a
+    feature (ou None).
+    """
+    mm = checar_acabamento(modo, mm)
+    colecao = adsk.core.ObjectCollection.create()
+    for ed in arestas:
+        colecao.add(ed)
+    if not mm or colecao.count == 0:
+        return None
+    if modo == 'fillet':
+        return _fillet(body, colecao, mm)
+    return chanfro_arestas(body, colecao, mm)
+
+
 def _fillet(body, arestas, mm):
     feats = body.parentComponent.features.filletFeatures
     fi = feats.createInput()

@@ -5,9 +5,16 @@ na mesma placa de impressão: a placa com o nome em relevo e, embaixo dela, dois
 um rasgo da espessura da placa mais a folga. Depois é só encaixar. Mude só o bloco de
 parâmetros e rode o arquivo inteiro com fusion_mcp_execute (featureType "script"), com
 HELPERS apontando para a pasta helpers/ da skill.
+
+O rasgo do pé sai inclinado ANGULO graus da vertical (0 = placa em pé, reta), e a placa
+encaixada fica reclinada para trás, boa de ler sentado. O limite é 45°: a parede do rasgo
+fica em balanço com esse ângulo na impressão, e até 45° imprime sem suporte. O script
+estima se a placa inclinada tomba o pé para trás e para com erro. Nome em várias linhas
+com '\\n' no TEXTO ('Ana & Leo\\nMesa 7'): as linhas saem centradas e encolhem juntas.
 """
 import importlib
 import json
+import math
 import os
 import sys
 
@@ -15,7 +22,7 @@ import adsk.core
 import adsk.fusion
 
 # --- parâmetros (mm) --------------------------------------------------------
-TEXTO = 'Mesa 7'
+TEXTO = 'Ana & Leo\nMesa 7'  # '\n' quebra a linha
 LARGURA = 100.0
 ALTURA = 45.0
 MARGEM = 5.0
@@ -24,6 +31,7 @@ RELEVO_CAMADAS = 7     # 7 x 0,12 = 0,84 mm
 PE = (30.0, 16.0)      # comprimento x largura de cada pé
 PE_CAMADAS = 100       # 100 x 0,12 = 12,00 mm
 RASGO_CAMADAS = 67     # 67 x 0,12 = 8,04 mm de profundidade do rasgo
+ANGULO = 15.0          # placa reclinada, em graus da vertical: 0 (em pé) a 45
 FOLGA = 0.2            # por lado, encaixe justo (fdm-a1.md)
 VAO = 8.0              # distância entre a placa e os pés na mesa
 FONTE = 'Arial Black'
@@ -72,8 +80,21 @@ def run(context):
     rasgo = espessura + 2 * FOLGA
     if RASGO_CAMADAS >= PE_CAMADAS:
         raise RuntimeError('o rasgo atravessa o pé: diminua RASGO_CAMADAS')
-    if rasgo >= PE[1] - 2 * 0.8:
-        raise RuntimeError('o rasgo deixa parede de menos de 0,8 mm no pé')
+    if not 0 <= ANGULO <= 45:
+        raise RuntimeError(f'ANGULO de {ANGULO}°: acima de 45° a parede do rasgo pede suporte')
+    a = math.radians(ANGULO)
+    prof = RASGO_CAMADAS * CAMADA
+    meio = rasgo / 2 / math.cos(a)        # meia largura do rasgo na horizontal
+    desvio = prof * math.tan(a) / 2       # o rasgo anda isto para cada lado do meio do pé
+    if desvio + meio > PE[1] / 2 - 0.8:
+        raise RuntimeError('o rasgo deixa parede de menos de 0,8 mm no pé: aumente PE ou '
+                           'diminua ANGULO')
+    # tomba? centro de massa da placa (meio dela, no eixo do rasgo) contra os dois pés
+    placa_cm = -desvio + (ALTURA / 2) * math.sin(a)
+    v_placa, v_pes = LARGURA * ALTURA * espessura, 2 * PE[0] * PE[1] * PE_CAMADAS * CAMADA
+    if v_placa * placa_cm / (v_placa + v_pes) > 0.75 * PE[1] / 2:
+        raise RuntimeError(f'com {ANGULO}° a placa leva o pé para trás e tomba: aumente PE '
+                           '(largura) ou diminua ANGULO')
 
     kit = carregar_kit()
     cm = kit.cm
@@ -114,20 +135,29 @@ def run(context):
         b.name = f'slot2_texto_{i + 1}'
         kit.colorir(b, COR_TEXTO)
 
-    # pés embaixo da placa, com o rasgo cortado de cima para baixo
+    # pés embaixo da placa; o rasgo é um paralelogramo no plano YZ, inclinado ANGULO
+    # graus, cortado ao longo do pé (fundo reto em z = pe - rasgo)
     y_pe = -ALTURA / 2 - VAO - PE[1] / 2
-    topo_pe = kit.plano_em(root, 'pe')
+    z_pe = PE_CAMADAS * CAMADA
+    z_fundo, z_topo = z_pe - prof, z_pe + 1.0
+
+    def eixo(z):   # meio do rasgo na altura z: passa pelo meio do pé na metade do rasgo
+        return y_pe + (z - (z_pe - prof / 2)) * math.tan(a)
+
+    secao = [(eixo(z_fundo) - meio, z_fundo), (eixo(z_fundo) + meio, z_fundo),
+             (eixo(z_topo) + meio, z_topo), (eixo(z_topo) - meio, z_topo)]
     for i, x in enumerate((-LARGURA / 4, LARGURA / 4)):
         skp = root.sketches.add(root.xYConstructionPlane)
         skp.sketchCurves.sketchLines.addCenterPointRectangle(
             P(cm(x), cm(y_pe), 0), P(cm(x + PE[0] / 2), cm(y_pe + PE[1] / 2), 0))
         pe = ext.addSimple(skp.profiles.item(0), VI.createByString('pe'), NB).bodies.item(0)
         pe.name = f'slot1_pe_{i + 1}'
-        skr = root.sketches.add(topo_pe)
-        skr.sketchCurves.sketchLines.addCenterPointRectangle(
-            P(cm(x), cm(y_pe), 0), P(cm(x + PE[0] / 2 + 1), cm(y_pe + rasgo / 2), 0))
+        skr = root.sketches.add(root.yZConstructionPlane)
+        cantos = [skr.modelToSketchSpace(P(0, cm(y), cm(z))) for y, z in secao]
+        for q0, q1 in zip(cantos, cantos[1:] + cantos[:1], strict=True):
+            skr.sketchCurves.sketchLines.addByTwoPoints(q0, q1)
         ri = ext.createInput(skr.profiles.item(0), CUT)
-        ri.setDistanceExtent(False, VI.createByString('-rasgo'))
+        ri.setSymmetricExtent(VI.createByString(f'{LARGURA + 2 * PE[0]} mm'), True)
         ri.participantBodies = [pe]
         ext.add(ri)
         kit.chanfro_base(pe, CHANFRO_BASE, None)
@@ -140,7 +170,7 @@ def run(context):
                           traco_texto_mm=texto['traco_mm'], aviso_texto=texto['aviso'],
                           contraste_texto=round(kit.contraste(COR_TEXTO, COR_PLACA), 1),
                           aviso_contraste=kit.aviso_contraste(COR_TEXTO, COR_PLACA),
-                          rasgo_mm=round(rasgo, 2),
+                          rasgo_mm=round(rasgo, 2), angulo_graus=ANGULO,
                           total_mm=[LARGURA, round(ALTURA + VAO + PE[1], 2),
                                     round(PE_CAMADAS * CAMADA, 2)],
                           estilo_cor=ESTILO_COR,

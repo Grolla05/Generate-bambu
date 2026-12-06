@@ -4,6 +4,9 @@ slot1 = engrenagem. Mude só o bloco de parâmetros e rode o arquivo inteiro com
 fusion_mcp_execute (featureType "script"), com HELPERS apontando para a pasta helpers/
 da skill. O perfil do dente é a evolvente amostrada em PONTOS_FLANCO pontos por flanco;
 módulo abaixo de 1 mm faz dente que o bico de 0,4 mm não resolve, e o script para.
+O furo leva rasgo de chaveta (CHAVETA = largura x profundidade além do furo, padrão
+DIN 6885 do eixo de 8 mm); (0, 0) deixa o furo liso. O rasgo é reto na vertical: imprime
+sem balanço.
 """
 import importlib
 import json
@@ -19,6 +22,7 @@ MODULO = 2.0           # diâmetro primitivo = MODULO x DENTES
 DENTES = 20
 ANGULO_PRESSAO = 20.0  # graus
 FURO = 8.0             # eixo
+CHAVETA = (2.0, 1.0)   # rasgo da chaveta: largura x profundidade além do furo; (0, 0) desliga
 ESPESSURA_CAMADAS = 50  # 50 x 0,12 = 6,00 mm
 PONTOS_FLANCO = 6
 COR = '#e67e22'
@@ -103,6 +107,11 @@ def run(context):
     pontos, ra = perfil_dentes()
     if FURO >= 2 * (MODULO * DENTES / 2 - 1.25 * MODULO) - 2:
         raise RuntimeError('o furo come o pé do dente: diminua FURO')
+    if CHAVETA[0] and (CHAVETA[0] >= FURO or CHAVETA[1] <= 0):
+        raise RuntimeError('chaveta mais larga que o furo ou sem profundidade')
+    if CHAVETA[0] and FURO / 2 + CHAVETA[1] > MODULO * DENTES / 2 - 1.25 * MODULO - 1.5:
+        raise RuntimeError('o rasgo da chaveta chega a menos de 1,5 mm do pé do dente: '
+                           'diminua CHAVETA ou FURO')
 
     kit = carregar_kit()
     cm = kit.cm
@@ -117,6 +126,9 @@ def run(context):
     sk = root.sketches.add(root.xYConstructionPlane)
     poligono(sk, pontos, cm, P)
     sk.sketchCurves.sketchCircles.addByCenterRadius(P(0, 0, 0), cm(FURO / 2))
+    if CHAVETA[0]:   # rasgo somado ao furo: o perfil de maior área continua o da engrenagem
+        sk.sketchCurves.sketchLines.addTwoPointRectangle(
+            P(cm(-CHAVETA[0] / 2), 0, 0), P(cm(CHAVETA[0] / 2), cm(FURO / 2 + CHAVETA[1]), 0))
     corpo = ext.addSimple(kit.perfil_por_area(sk), VI.createByString('espessura'),
                           NB).bodies.item(0)
     corpo.name = 'slot1_engrenagem'
@@ -127,6 +139,7 @@ def run(context):
     app.activeViewport.fit()
     print(json.dumps(dict(peca='engrenagem', diametro_externo_mm=round(2 * ra, 2),
                           diametro_primitivo_mm=MODULO * DENTES,
+                          chaveta_mm=list(CHAVETA) if CHAVETA[0] else None,
                           total_mm=[round(2 * ra, 2), round(2 * ra, 2),
                                     round(ESPESSURA_CAMADAS * CAMADA, 2)],
                           slots={1: COR}), ensure_ascii=False))
