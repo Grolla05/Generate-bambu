@@ -17,7 +17,7 @@ na validação de `referencias/fusion-api.md`, com os parâmetros padrão. Refei
 
 **Ainda não rodadas no Fusion:** `engrenagem.py`, `suporte_celular.py`, `tag_nome.py`,
 `porta_cartao.py` e `plaquinha_mesa.py` (05/12/2026). O `organizador_gaveta.py` rodou com
-`ok: true` em 06/12/2026, com os cantos internos da #63. O esqueleto
+`ok: true` em 06/12/2026, com os cantos internos da #63, e com o fundo vazado da #73. O esqueleto
 e os contornos passam nos testes, mas falta a rodada no Fusion com `ok: true` na validação:
 na primeira vez que usar uma delas, rode, valide e confira as vistas antes de mostrar.
 
@@ -27,12 +27,12 @@ na primeira vez que usar uma delas, rode, valide e confira as vistas antes de mo
 | `chaveiro_contorno.py` | base que segue o contorno do nome (offset 2,5 mm) e argola na ponta | 1 base, 2 nome | `NOME`, `LARGURA_MAX`, `ALTURA_MAX`, `OFFSET` | miolo das letras vira base; canto arredondado antes do offset (sem espinho) e fresta fechada; ponte sob o nome e argola tangente à 1ª letra: base num pedaço só |
 | `porta_copo.py` | disco Ø90 com borda em relevo e texto embutido rente | 1 disco, 2 borda + texto | `DIAMETRO`, `TEXTO`, `ESTILO_COR`, `BORDA_CAMADAS`, `TEXTO_CAMADAS` | copo apoia só no anel, sobre disco liso (texto embutido); em `'relevo'`, borda 3 camadas acima do texto; chanfro antes do relevo |
 | `placa_texto.py` | letreiro 150 × 50 mm com moldura e contorno opcional do texto | 1 placa, 2 moldura, texto e contorno no slot da cor (novo se a cor for outra) | `TEXTO`, `LARGURA`, `ALTURA`, `COR_TEXTO`, `CONTORNO_MM`, `COR_CONTORNO` | texto que transborda a caixa do `setAsMultiLine`; slot do texto e do contorno segue a cor |
-| `vaso.py` | vaso de revolução, 80 mm, com pé recuado, boca arredondada e dreno opcional | 1 vaso | `ALTURA_CAMADAS`, `RAIO_BASE`, `RAIO_TOPO`, `PAREDE`, `PE_CAMADAS`, `PE_RECUO`, `DRENO_MM` | Y do sketch é −Z no plano XZ; recusa qualquer trecho do perfil acima de 45° (degrau do pé a 45°); canto piso/parede em arco encolhe até caber |
+| `vaso.py` | vaso de revolução, 80 mm, com pé recuado, boca arredondada, dreno opcional e textura (nervuras, canais ou facetado) | 1 vaso | `ALTURA_CAMADAS`, `RAIO_BASE`, `RAIO_TOPO`, `PAREDE`, `PE_CAMADAS`, `PE_RECUO`, `DRENO_MM`, `TEXTURA` | Y do sketch é −Z no plano XZ; recusa qualquer trecho do perfil acima de 45° (degrau do pé a 45°); canto piso/parede em arco encolhe até caber; canal não deixa parede < 0,8 mm |
 | `caixa_tampa.py` | caixa 80 × 60 × 40 mm e tampa de encaixe, cantos arredondados, trava opcional | 1 caixa e tampa; 2 tampa se `COR_TAMPA` for outra | `COMPRIMENTO`, `LARGURA`, `ALTURA_CAMADAS`, `FOLGA`, `COR_TAMPA`, `RAIO_CANTO`, `RAIO_FUNDO`, `TRAVA`, `DEDEIRA`, `LABIO` | aba da tampa por dentro da parede menos a `folga`, com o raio de dentro menos a `folga` (folga igual no canto) e chanfro de entrada só por fora da ponta; fillet vertical antes do shell e recusa raio até a parede; `TRAVA = 'snap'` (ressalto de 0,3–0,4 mm no meio de cada lado da aba, rebaixo na parede, flancos de 45°) ou `'ima'` (pilares nos cantos e ímã embutido, camadas da pausa no JSON); lábio de 0,5 mm esconde a linha da folga; duas cores lado a lado avisam ~67 camadas com troca |
 | `engrenagem.py` | engrenagem reta, módulo 2, 20 dentes | 1 engrenagem | `MODULO`, `DENTES`, `FURO`, `ESPESSURA_CAMADAS` | evolvente amostrada ponto a ponto; recusa módulo < 1 mm e furo que come o pé do dente |
 | `suporte_celular.py` | suporte de mesa, encosto a 65° | 1 suporte | `ANGULO`, `ENCOSTO`, `APOIO`, `LARGURA_CAMADAS` | impresso de lado (sem balanço); recusa encosto que passa da base e tomba |
 | `tag_nome.py` | tag de mala 85 × 45 mm com rasgo da alça | 1 placa, 2 nome | `NOME`, `LARGURA`, `ALTURA`, `RASGO` | fillet só nos cantos de fora; nome encolhe até caber ao lado do rasgo |
-| `organizador_gaveta.py` | bandeja 150 × 100 × 40 mm em grade, cantos de dentro arredondados | 1 bandeja | `COLUNAS`, `LINHAS`, `ALTURA_CAMADAS`, `PAREDE_CAMADAS`, `RAIO_CANTO`, `RAIO_FUNDO` | uma extrusão por divisória somada à bandeja; fundo, pé e junta das divisórias num fillet só; recusa parede < 0,8 mm |
+| `organizador_gaveta.py` | bandeja 150 × 100 × 40 mm em grade, cantos de dentro arredondados, fundo vazado opcional | 1 bandeja | `COLUNAS`, `LINHAS`, `ALTURA_CAMADAS`, `PAREDE_CAMADAS`, `RAIO_CANTO`, `RAIO_FUNDO`, `FUNDO_VAZADO` | uma extrusão por divisória somada à bandeja; fundo, pé e junta das divisórias num fillet só; recusa parede < 0,8 mm; furos hexagonais só no miolo de cada compartimento |
 | `porta_cartao.py` | porta-cartão de visita 100 × 40 mm | 1 base, 2 borda + encosto | `COMPRIMENTO`, `PROFUNDIDADE`, `BORDA_CAMADAS`, `ENCOSTO_CAMADAS` | recusa vão menor que o maço de cartões |
 | `plaquinha_mesa.py` | plaquinha 100 × 45 mm com dois pés de encaixe | 1 placa + pés, 2 texto | `TEXTO`, `LARGURA`, `FOLGA`, `RASGO_CAMADAS` | rasgo do pé = espessura da placa + 2 × folga, tudo deitado na mesma placa |
 
@@ -48,6 +48,10 @@ na primeira vez que usar uma delas, rode, valide e confira as vistas antes de mo
   `kit.furo_escareado()`, `kit.pendurador()` e `kit.pino_alinhamento()`. Vão depois da
   base e antes do `chanfro_base`. Medidas e tabela em `referencias/fusion-api.md`
   (seção *Encaixes prontos*).
+- Textura também vem do kit: `kit.nervuras()` e `kit.facetado()` (vaso, `TEXTURA`),
+  `kit.grade_hex()` (fundo vazado) e `kit.recartilhado()`
+  (tampa, botão), depois do `chanfro_base` e do `acabamento_topo`. Padrão limitado a `kit.INSTANCIAS_MAX` cópias e corte que nunca deixa
+  parede abaixo de 0,8 mm (seção *Texturas de superfície* de `referencias/fusion-api.md`).
 - Toda peça chanfra a aresta de baixo com `kit.chanfro_base(corpo, CHANFRO_BASE)`
   (0,5 mm por padrão, 0 desliga): a primeira camada sai esmagada e mais larga, e o
   chanfro esconde a rebarba. Vai logo depois da base, do fillet vertical e do shell,

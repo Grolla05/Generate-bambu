@@ -323,3 +323,50 @@ def test_aba_da_tampa_segue_o_canto_de_dentro_menos_a_folga():
     run = _funcao(_codigo(MODELOS / "caixa_tampa.py"), "run")
     assert "raio_aba = max(0.0, raio_dentro - FOLGA)" in run
     assert run.count("kit.retangulo_arredondado(sk3,") == 2
+
+
+def test_vaso_liso_por_padrao_e_textura_valida():
+    """Textura (#73) é opcional: o padrão continua o vaso liso de antes."""
+    import fusion_kit
+
+    codigo = _codigo(MODELOS / "vaso.py")
+    assert re.search(r"^TEXTURA = 'lisa'", codigo, re.MULTILINE)
+    assert "lisa" in fusion_kit.TEXTURAS_VASO
+    for chamada in ("kit.medidas_nervuras(", "kit.nervuras(", "kit.secoes_facetado(",
+                    "kit.facetado("):
+        assert chamada in codigo
+
+
+def test_organizador_fundo_inteiro_por_padrao_e_grade_por_ultimo():
+    """Grade depois do chanfro e do acabamento: antes, eles percorrem 1000 arestas a mais."""
+    codigo = _codigo(MODELOS / "organizador_gaveta.py")
+    assert re.search(r"^FUNDO_VAZADO = False", codigo, re.MULTILINE)
+    run = _funcao(codigo, "run")
+    assert run.index("kit.chanfro_base(") < run.index("kit.grade_hex(")
+    assert run.index("kit.acabamento_topo(") < run.index("kit.grade_hex(")
+
+
+def test_texturas_padrao_passam_nas_regras_do_kit():
+    """Nervura, canal, facetado e grade com os números do bloco de parâmetros."""
+    import fusion_kit
+
+    vaso = _codigo(MODELOS / "vaso.py")
+    org = _codigo(MODELOS / "organizador_gaveta.py")
+
+    def valor(codigo, nome):
+        return ast.literal_eval(re.search(rf"^{nome} = ([^#\n]+)", codigo, re.MULTILINE)
+                                .group(1).strip())
+
+    raio, parede = valor(vaso, "RAIO_BASE"), valor(vaso, "PAREDE")
+    for modo in ("relevo", "canal"):
+        fusion_kit.medidas_nervuras(valor(vaso, "NERVURAS"), valor(vaso, "NERVURA_LARGURA"),
+                                    valor(vaso, "NERVURA_PROF"), raio, parede, modo)
+    fusion_kit.secoes_facetado(raio, 4.0, valor(vaso, "RAIO_TOPO"), 78.0,
+                               valor(vaso, "FACETAS"), parede)
+    p = valor(org, "PAREDE_CAMADAS") * 0.12
+    c, lg = valor(org, "COMPRIMENTO") / 2 - p, valor(org, "LARGURA") / 2 - p
+    fusion_kit.medidas_grade_hex(2 * c / valor(org, "COLUNAS") - p,
+                                 2 * lg / valor(org, "LINHAS") - p,
+                                 valor(org, "FURO_HEX"), valor(org, "BARRA_HEX"),
+                                 max(fusion_kit.MARGEM_HEX,
+                                     valor(org, "RAIO_FUNDO") + fusion_kit.PAREDE_AVISO_MM))

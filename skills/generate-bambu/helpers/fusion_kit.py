@@ -1467,3 +1467,440 @@ def texto_em_arco(sk, texto, r_dentro, r_fora, fonte, lado='cima', prop_max=PROP
                 raio_mm=round(raio, 2),
                 folga_mm=round(max(folga, 0.0), 2),
                 traco_mm=round(traco_estimado(fonte, alt), 2), aviso=aviso_traco(fonte, alt))
+
+
+# --- texturas de superfície (F5) --------------------------------------------
+# A peça deixa de ser chapa lisa: nervuras ou canais ao redor (vaso), facetado por fora,
+# grade de furos hexagonais (fundo leve) e recartilhado (tampa, botão). Padrão com muita
+# instância deixa o Fusion lento e a malha pesada: todo padrão passa por
+# `checar_instancias` e usa `patternComputeOption` ('identico' por padrão: cada cópia é
+# igual à primeira, sem recalcular a interseção). Corte que entra na parede passa por
+# `parede_que_sobra`: nunca menos que PAREDE_AVISO_MM.
+
+INSTANCIAS_MAX = 96        # cópias por padrão; acima disso o Fusion arrasta
+COMPUTE_PADRAO = ('identico', 'ajustar', 'otimizado')
+TEXTURAS_VASO = ('lisa', 'nervuras', 'canais', 'facetado')
+LADOS_FACETADO = (5, 36)
+FURO_HEX = 6.0             # mm entre faces do hexágono
+BARRA_HEX = 2.0            # mm de plástico entre dois furos
+MARGEM_HEX = 2.0           # mm de fundo inteiro junto da parede e da divisória
+RECUO_FACETA = 0.1         # faceta entra 0,1 mm na parede: sem contato tangente no Fusion
+
+
+def checar_instancias(n, maximo=INSTANCIAS_MAX):
+    """Número de cópias de um padrão: inteiro de 1 a `maximo`, senão ValueError."""
+    if isinstance(n, bool) or not isinstance(n, int) or n < 1:
+        raise ValueError(f'{n!r} instâncias: use um inteiro a partir de 1')
+    if n > maximo:
+        raise ValueError(f'{n} instâncias passam do limite de {maximo}: o Fusion fica lento e '
+                         'a malha pesada; use menos cópias ou elementos maiores')
+    return n
+
+
+def parede_que_sobra(parede_mm, profundidade_mm, oque='corte'):
+    """Parede que fica atrás de um corte de `profundidade_mm`; abaixo de 0,8 mm, ValueError.
+
+    O slicer ignora parede mais fina que PAREDE_AVISO_MM (some sem aviso, fdm-a1.md).
+    """
+    if profundidade_mm < 0:
+        raise ValueError(f'{oque}: profundidade {profundidade_mm} mm negativa')
+    sobra = parede_mm - profundidade_mm
+    if sobra < PAREDE_AVISO_MM - 1e-9:
+        raise ValueError(f'{oque} de {profundidade_mm} mm deixa {sobra:.2f} mm de parede, '
+                         f'abaixo de {PAREDE_AVISO_MM} mm: o slicer apaga; corte mais raso ou '
+                         'parede mais grossa')
+    return round(sobra, 4)
+
+
+def _checar_compute(compute):
+    if compute not in COMPUTE_PADRAO:
+        raise ValueError(f'compute {compute!r}: use um de {COMPUTE_PADRAO}')
+
+
+def medidas_nervuras(n, largura_mm, profundidade_mm, raio_min_mm, parede_mm, modo='relevo',
+                     maximo=INSTANCIAS_MAX):
+    """Confere `n` nervuras (relevo, para fora) ou canais (corte, para dentro) ao redor.
+
+    `raio_min_mm` é o raio de fora mais estreito do trecho: é lá que elas ficam mais
+    juntas. Nervura ou vão mais fino que 0,8 mm some no slicer; canal não deixa a parede
+    abaixo de 0,8 mm. Devolve dict(n, passo_mm, vao_mm, largura_mm, profundidade_mm,
+    parede_min_mm, sobreposicao_mm, modo): `sobreposicao_mm` é quanto a nervura entra na
+    parede para colar nela (menos que a parede: não chega ao lado de dentro).
+    """
+    if modo not in ('relevo', 'canal'):
+        raise ValueError(f"modo {modo!r}: use 'relevo' ou 'canal'")
+    checar_instancias(n, maximo)
+    oque = 'nervura' if modo == 'relevo' else 'canal'
+    if largura_mm < PAREDE_AVISO_MM:
+        raise ValueError(f'{oque} de {largura_mm} mm de largura: abaixo de {PAREDE_AVISO_MM} mm '
+                         'o slicer apaga')
+    if profundidade_mm <= 0:
+        raise ValueError(f'{oque}: profundidade precisa passar de 0')
+    passo = 2 * math.pi * raio_min_mm / n
+    vao = passo - largura_mm
+    if vao < PAREDE_AVISO_MM - 1e-9:
+        raise ValueError(f'{n} {oque}s de {largura_mm} mm em raio {raio_min_mm} mm deixam '
+                         f'{vao:.2f} mm entre elas: use menos ou mais finas')
+    if modo == 'relevo':
+        parede_min = round(parede_mm, 4)
+    else:
+        parede_min = parede_que_sobra(parede_mm, profundidade_mm, 'canal')
+    return dict(n=n, passo_mm=round(passo, 2), vao_mm=round(vao, 2), largura_mm=largura_mm,
+                profundidade_mm=profundidade_mm, parede_min_mm=parede_min,
+                sobreposicao_mm=round(min(0.5, parede_mm / 2), 3), modo=modo)
+
+
+def perfil_nervura(r0, z0, r1, z1, profundidade_mm, modo='relevo', sobreposicao_mm=0.5,
+                   folga_mm=1.0):
+    """Polígono (raio, z) em mm da seção de uma nervura ao longo da parede de fora.
+
+    A parede de fora é a reta de (r0, z0) a (r1, z1). Em 'relevo' a nervura sai
+    `profundidade_mm` para fora, entra `sobreposicao_mm` na parede e começa numa rampa a
+    45° (sem balanço embaixo); o topo é plano, virado para cima. Em 'canal' o corte entra
+    `profundidade_mm`, passa `folga_mm` para fora da parede e o teto, que fica em cima e
+    virado para baixo, é a rampa a 45°.
+    """
+    if z1 <= z0:
+        raise ValueError('trecho da nervura precisa subir: z1 > z0')
+    s = (r1 - r0) / (z1 - z0)
+    if abs(s) >= 1:
+        raise ValueError('parede a 45° ou mais da vertical: nervura sem apoio')
+    p = profundidade_mm
+
+    def r(z):
+        return r0 + s * (z - z0)
+
+    rampa = p / (1 - s)      # sobe `rampa` enquanto sai s * rampa + p: nunca mais que 45°
+    if rampa >= z1 - z0:
+        raise ValueError(f'trecho de {z1 - z0:.1f} mm curto para a rampa de {rampa:.1f} mm')
+    if modo == 'relevo':
+        zb = z0 + rampa
+        return [(r(z0) - sobreposicao_mm, z0), (r(z0), z0), (r(zb) + p, zb),
+                (r(z1) + p, z1), (r(z1) - sobreposicao_mm, z1)]
+    if modo == 'canal':
+        zt = z1 - rampa
+        return [(r(z0) - p, z0), (r(z0) + folga_mm, z0), (r(z1) + folga_mm, z1),
+                (r(z1), z1), (r(zt) - p, zt)]
+    raise ValueError(f"modo {modo!r}: use 'relevo' ou 'canal'")
+
+
+def secoes_facetado(r0, z0, r1, z1, lados, parede_mm, recuo_mm=RECUO_FACETA, folga_mm=0.5):
+    """Seções do facetado por fora num trecho cônico de parede, (r0, z0) a (r1, z1).
+
+    O polígono de `lados` tem a face tangente à parede (menos `recuo_mm`) e a quina para
+    fora: só soma plástico, e a parede mínima fica `parede_mm - recuo_mm`. A capa nasce
+    dentro da parede numa saia com a QUINA a 45° (sem balanço) e fecha em cima num
+    telhado igual. Devolve dict(secoes=[(z, apótema)] × 4, nucleo=[(z, raio)] × 2,
+    sobra_canto_mm, parede_min_mm, canto_graus, lados): as seções vão de baixo para
+    cima (saia, corpo, telhado) e o núcleo é o cone, no meio da parede, que sai da capa
+    para ela não encher o lado de dentro.
+    """
+    lo, hi = LADOS_FACETADO
+    if isinstance(lados, bool) or not isinstance(lados, int) or not lo <= lados <= hi:
+        raise ValueError(f'{lados!r} lados: use de {lo} a {hi}')
+    if z1 <= z0:
+        raise ValueError('trecho do facetado precisa subir: z1 > z0')
+    c = math.cos(math.pi / lados)
+    s = (r1 - r0) / (z1 - z0)
+    canto = math.degrees(math.atan(abs(s) / c))
+    if canto > 45 + 1e-6:
+        raise ValueError(f'quina do facetado a {canto:.0f}° da vertical pede suporte: '
+                         'parede mais em pé ou mais lados')
+    parede_min = parede_que_sobra(parede_mm, recuo_mm, 'faceta')
+
+    def r(z):
+        return r0 + s * (z - z0)
+
+    def apot(z):
+        return r(z) - recuo_mm
+
+    def sobra(z):            # quanto a quina passa da parede
+        return apot(z) / c - r(z)
+
+    # saia: a quina cresce 1 mm por mm (45°) até alcançar o corpo em zj
+    zj = z0 + folga_mm
+    for _ in range(8):
+        zj = z0 + sobra(zj) / (1 - s) + folga_mm
+    # telhado: a quina recolhe 1 mm por mm a partir de zk até z1
+    zk = z1 - folga_mm
+    for _ in range(8):
+        zk = z1 - sobra(zk) / (1 + s) - folga_mm
+    if zk - zj < 1:
+        raise ValueError(f'trecho de {z1 - z0:.1f} mm curto para o facetado: '
+                         'vaso mais alto ou mais lados')
+    secoes = [(z0, apot(zj) - (zj - z0) * c), (zj, apot(zj)), (zk, apot(zk)),
+              (z1, apot(zk) - (z1 - zk) * c)]
+    meio = parede_mm / 2
+    nucleo = [(z0 - 1, r(z0 - 1) - meio), (z1 + 1, r(z1 + 1) - meio)]
+    return dict(secoes=[(round(z, 4), round(a, 4)) for z, a in secoes],
+                nucleo=[(round(z, 4), round(rr, 4)) for z, rr in nucleo],
+                sobra_canto_mm=round(max(sobra(zj), sobra(zk)), 2), parede_min_mm=parede_min,
+                canto_graus=round(canto, 1), lados=lados)
+
+
+def medidas_grade_hex(area_x_mm, area_y_mm, furo_mm=FURO_HEX, barra_mm=BARRA_HEX,
+                      margem_mm=MARGEM_HEX, maximo=INSTANCIAS_MAX):
+    """Grade de furos hexagonais (face em cima e embaixo) num retângulo de fundo.
+
+    Dois furos semente, A e B (B meia passada à frente nos dois eixos, colmeia), viram
+    `nx` × `ny` cópias num padrão retangular de passo (`passo_x_mm`, `passo_y_mm`).
+    `origem_mm` é o centro de A em relação ao centro da área: a grade fica centrada,
+    com pelo menos `margem_mm` de fundo inteiro em volta. Barra ou margem abaixo de
+    0,8 mm some no slicer. Devolve também `furos` (2 × nx × ny), `instancias` (nx × ny,
+    o que o padrão copia) e `aberto_pct`.
+    """
+    if furo_mm < 2 * PAREDE_AVISO_MM:
+        raise ValueError(f'furo de {furo_mm} mm pequeno demais: fecha na impressão')
+    for nome, v in (('barra', barra_mm), ('margem', margem_mm)):
+        if v < PAREDE_AVISO_MM - 1e-9:
+            raise ValueError(f'{nome} de {v} mm: abaixo de {PAREDE_AVISO_MM} mm o slicer apaga')
+    d = furo_mm + barra_mm               # centro a centro, de face a face
+    px, py = d * math.sqrt(3), d
+    largura = 2 * furo_mm / math.sqrt(3)  # de quina a quina
+    livre_x, livre_y = area_x_mm - 2 * margem_mm, area_y_mm - 2 * margem_mm
+    nx = math.floor((livre_x - largura - px / 2) / px + 1e-9) + 1
+    ny = math.floor((livre_y - furo_mm - py / 2) / py + 1e-9) + 1
+    if nx < 1 or ny < 1:
+        raise ValueError(f'área de {area_x_mm} × {area_y_mm} mm pequena para furos de '
+                         f'{furo_mm} mm com margem de {margem_mm} mm')
+    checar_instancias(nx * ny, maximo)
+    bloco_x = (nx - 1) * px + px / 2 + largura
+    bloco_y = (ny - 1) * py + py / 2 + furo_mm
+    area_furo = math.sqrt(3) / 2 * furo_mm ** 2
+    return dict(furo_mm=furo_mm, barra_mm=barra_mm, margem_mm=margem_mm,
+                passo_x_mm=round(px, 4), passo_y_mm=round(py, 4), nx=nx, ny=ny,
+                origem_mm=(round(-bloco_x / 2 + largura / 2, 4),
+                           round(-bloco_y / 2 + furo_mm / 2, 4)),
+                instancias=nx * ny, furos=2 * nx * ny,
+                aberto_pct=round(100 * 2 * nx * ny * area_furo / (area_x_mm * area_y_mm), 1))
+
+
+def medidas_recartilhado(raio_mm, n, profundidade_mm=0.6, angulo_graus=90.0, parede_mm=None,
+                         maximo=INSTANCIAS_MAX):
+    """Confere `n` cortes em V ao redor de um cilindro de `raio_mm` (tampa, botão).
+
+    `angulo_graus` é a abertura do V. A boca do V (`abertura_mm`) precisa de 0,8 mm, senão
+    o bico fecha o corte, e cabe no passo (cortes vizinhos não se comem). Com `parede_mm`
+    (peça oca), o fundo do V não deixa menos de 0,8 mm. Devolve dict(n, passo_mm,
+    abertura_mm, profundidade_mm, angulo_graus, parede_min_mm).
+    """
+    checar_instancias(n, maximo)
+    if not 30 <= angulo_graus <= 120:
+        raise ValueError(f'V de {angulo_graus}°: use de 30 a 120')
+    if profundidade_mm <= 0 or profundidade_mm >= raio_mm:
+        raise ValueError(f'profundidade {profundidade_mm} mm fora do cilindro de raio {raio_mm}')
+    abertura = 2 * profundidade_mm * math.tan(math.radians(angulo_graus / 2))
+    passo = 2 * math.pi * raio_mm / n
+    if abertura < PAREDE_AVISO_MM - 1e-9:
+        raise ValueError(f'V de {abertura:.2f} mm de boca: abaixo de {PAREDE_AVISO_MM} mm o bico '
+                         'fecha o corte; corte mais fundo ou mais aberto')
+    if abertura > passo + 1e-9:
+        raise ValueError(f'{n} cortes de {abertura:.2f} mm não cabem no passo de {passo:.2f} mm: '
+                         'use menos cortes')
+    parede_min = None if parede_mm is None else \
+        parede_que_sobra(parede_mm, profundidade_mm, 'recartilhado')
+    return dict(n=n, passo_mm=round(passo, 2), abertura_mm=round(abertura, 2),
+                profundidade_mm=profundidade_mm, angulo_graus=angulo_graus,
+                parede_min_mm=parede_min)
+
+
+# Funções do Fusion das texturas: mexem só no `body` dado. Ordem: depois da base, do
+# shell, de `chanfro_base` e de `acabamento_topo`, e antes do relevo de cor. Com a
+# textura antes, o chanfro e o fillet percorrem centenas de arestas a mais: na grade de
+# 180 furos do organizador, 34 s em vez de 5.
+
+def _compute(nome):
+    _checar_compute(nome)
+    o = adsk.fusion.PatternComputeOptions
+    return {'identico': o.IdenticalPatternCompute, 'ajustar': o.AdjustPatternCompute,
+            'otimizado': o.OptimizedPatternCompute}[nome]
+
+
+def _eixo_z(comp, centro):
+    """Eixo vertical por `centro` (mm): o eixo Z da origem, ou uma linha 3D num sketch."""
+    if abs(centro[0]) < 1e-9 and abs(centro[1]) < 1e-9:
+        return comp.zConstructionAxis
+    sk = comp.sketches.add(comp.xYConstructionPlane)
+    sk.isVisible = False
+    P = adsk.core.Point3D.create
+    linha = sk.sketchCurves.sketchLines.addByTwoPoints(
+        P(cm(centro[0]), cm(centro[1]), 0), P(cm(centro[0]), cm(centro[1]), 1))
+    linha.isConstruction = True
+    return linha
+
+
+def _padrao_circular(comp, feature, n, eixo, compute):
+    feats = comp.features.circularPatternFeatures
+    ents = adsk.core.ObjectCollection.create()
+    ents.add(feature)
+    ci = feats.createInput(ents, eixo)
+    ci.quantity = adsk.core.ValueInput.createByReal(n)
+    ci.totalAngle = adsk.core.ValueInput.createByString('360 deg')
+    ci.isSymmetric = False
+    ci.patternComputeOption = _compute(compute)
+    return feats.add(ci)
+
+
+def _poligono(sk, P, pontos):
+    linhas = sk.sketchCurves.sketchLines
+    for a, b in zip(pontos, pontos[1:] + pontos[:1], strict=False):
+        linhas.addByTwoPoints(P(*a), P(*b))
+
+
+def nervuras(body, pontos_rz, n, largura_mm, modo='relevo', compute='identico'):
+    """Nervuras (relevo, somadas) ou canais (corte) de `largura_mm` ao redor do eixo Z.
+
+    `pontos_rz` é a seção de `perfil_nervura` (raio, z em mm); a primeira é extrudada
+    simétrica no plano XZ e o padrão circular faz as outras `n - 1`. Confira antes com
+    `medidas_nervuras` (parede e vão). Devolve dict(feature, padrao, n).
+    """
+    checar_instancias(n)
+    if modo not in ('relevo', 'canal'):
+        raise ValueError(f"modo {modo!r}: use 'relevo' ou 'canal'")
+    comp = body.parentComponent
+    sk = comp.sketches.add(comp.xZConstructionPlane)
+
+    def P(r, z):   # pelo modelo: no plano XZ o y do sketch é o -z do mundo
+        return sk.modelToSketchSpace(adsk.core.Point3D.create(cm(r), 0, cm(z)))
+
+    _poligono(sk, P, list(pontos_rz))
+    op = adsk.fusion.FeatureOperations
+    feats = comp.features.extrudeFeatures
+    ei = feats.createInput(sk.profiles.item(0), op.JoinFeatureOperation if modo == 'relevo'
+                           else op.CutFeatureOperation)
+    ei.setSymmetricExtent(adsk.core.ValueInput.createByString(f'{largura_mm} mm'), True)
+    ei.participantBodies = [body]
+    feat = feats.add(ei)
+    padrao = _padrao_circular(comp, feat, n, comp.zConstructionAxis, compute) if n > 1 else None
+    return dict(feature=feat, padrao=padrao, n=n)
+
+
+def facetado(body, secoes, lados, nucleo):
+    """Capa poligonal de `lados` somada por fora de `body` (vaso facetado/low-poly).
+
+    `secoes` e `nucleo` vêm de `secoes_facetado`. Cada par de seções vira um loft entre
+    polígonos (faces planas, quina a 45° na saia); o núcleo cônico sai da capa e a capa
+    entra em `body` com `combineFeatures`. Devolve dict(capa, lados).
+    """
+    comp = body.parentComponent
+    feats = comp.features
+    op = adsk.fusion.FeatureOperations
+    c = math.cos(math.pi / lados)
+
+    def esboco(z):
+        plano = comp.xYConstructionPlane if abs(z) < 1e-9 else plano_em(comp, f'{z} mm')
+        sk = comp.sketches.add(plano)
+        sk.isVisible = False      # o loft não esconde a seção, e ela suja a conferência
+        if plano is not comp.xYConstructionPlane:
+            plano.isLightBulbOn = False
+
+        def P(x, y):
+            return sk.modelToSketchSpace(adsk.core.Point3D.create(cm(x), cm(y), cm(z)))
+        return sk, P
+
+    def loft(perfis, operacao=op.NewBodyFeatureOperation):
+        li = feats.loftFeatures.createInput(operacao)
+        for p in perfis:
+            li.loftSections.add(p)
+        li.isSolid = True
+        return feats.loftFeatures.add(li).bodies.item(0)
+
+    def combinar(alvo, ferramentas, operacao):
+        tools = adsk.core.ObjectCollection.create()
+        for f in ferramentas:
+            tools.add(f)
+        ci = feats.combineFeatures.createInput(alvo, tools)
+        ci.operation = operacao
+        ci.isKeepToolBodies = False
+        return feats.combineFeatures.add(ci)
+
+    perfis = []
+    for z, apotema in secoes:
+        sk, P = esboco(z)
+        raio = apotema / c
+        _poligono(sk, P, [(raio * math.cos((2 * k + 1) * math.pi / lados),
+                           raio * math.sin((2 * k + 1) * math.pi / lados))
+                          for k in range(lados)])
+        perfis.append(sk.profiles.item(0))
+    pedacos = [loft(par) for par in zip(perfis, perfis[1:], strict=False)]
+    capa = pedacos[0]
+    if len(pedacos) > 1:
+        combinar(capa, pedacos[1:], op.JoinFeatureOperation)
+    circulos = []
+    for z, raio in nucleo:
+        sk, P = esboco(z)
+        sk.sketchCurves.sketchCircles.addByCenterRadius(P(0, 0), cm(raio))
+        circulos.append(sk.profiles.item(0))
+    combinar(capa, [loft(circulos)], op.CutFeatureOperation)
+    combinar(body, [capa], op.JoinFeatureOperation)
+    return dict(capa=capa, lados=lados)
+
+
+def grade_hex(body, centros_mm, area_mm, espessura_mm, furo_mm=FURO_HEX, barra_mm=BARRA_HEX,
+              margem_mm=MARGEM_HEX, compute='identico'):
+    """Fundo vazado: furos hexagonais em colmeia, do z de baixo de `body` até `espessura_mm`.
+
+    Uma área `area_mm` (x, y) centrada em cada ponto de `centros_mm` (um por
+    compartimento, todos do mesmo tamanho): o mesmo par de sementes em cada área e um só
+    padrão retangular copia todas. Chame depois de `chanfro_base` e `acabamento_topo`: a
+    borda dos furos na mesa fica sem chanfro e a validação 1c avisa (aviso esperado; o
+    pé de elefante só estreita a primeira camada do furo). Devolve as medidas de
+    `medidas_grade_hex` + `feature`, `padrao` e `furos` (total na peça).
+    """
+    m = medidas_grade_hex(area_mm[0], area_mm[1], furo_mm, barra_mm, margem_mm)
+    raio = furo_mm / math.sqrt(3)
+    px, py = m['passo_x_mm'], m['passo_y_mm']
+    ox, oy = m['origem_mm']
+
+    def desenhar(sk, P):
+        for cx, cy in centros_mm:
+            for x, y in ((cx + ox, cy + oy), (cx + ox + px / 2, cy + oy + py / 2)):
+                _poligono(sk, P, [(x + raio * math.cos(k * math.pi / 3),
+                                   y + raio * math.sin(k * math.pi / 3)) for k in range(6)])
+
+    z0, _ = _z_mm(body)
+    feat = _extrudar(body, z0, z0 + espessura_mm, desenhar)
+    comp = body.parentComponent
+    padrao = None
+    if m['instancias'] > 1:
+        feats = comp.features.rectangularPatternFeatures
+        ents = adsk.core.ObjectCollection.create()
+        ents.add(feat)
+        VI = adsk.core.ValueInput
+        ri = feats.createInput(ents, comp.xConstructionAxis, VI.createByReal(m['nx']),
+                               VI.createByString(f'{px} mm'),
+                               adsk.fusion.PatternDistanceType.SpacingPatternDistanceType)
+        ri.setDirectionTwo(comp.yConstructionAxis, VI.createByReal(m['ny']),
+                           VI.createByString(f'{py} mm'))
+        ri.patternComputeOption = _compute(compute)
+        padrao = feats.add(ri)
+    m.update(feature=feat, padrao=padrao, furos=m['furos'] * len(centros_mm))
+    return m
+
+
+def recartilhado(body, n, profundidade_mm=0.6, angulo_graus=90.0, centro=(0.0, 0.0),
+                 raio_mm=None, parede_mm=None, compute='identico'):
+    """`n` cortes em V verticais ao redor de um cilindro (tampa de rosca, botão).
+
+    O V atravessa toda a altura de `body`. `raio_mm` padrão: meia largura da caixa em x.
+    Confere com `medidas_recartilhado` (boca do V, passo, parede). Depois do
+    `chanfro_base`: a validação 1c avisa as arestas do V na mesa (aviso esperado).
+    Devolve as medidas + `feature` e `padrao`.
+    """
+    z0, z1 = _z_mm(body)
+    if raio_mm is None:
+        bb = body.boundingBox
+        raio_mm = round((bb.maxPoint.x - bb.minPoint.x) * 10 / 2, 4)
+    m = medidas_recartilhado(raio_mm, n, profundidade_mm, angulo_graus, parede_mm)
+    cx, cy = centro
+    fora = 1.0
+    meia = (profundidade_mm + fora) * math.tan(math.radians(angulo_graus / 2))
+
+    def desenhar(sk, P):
+        _poligono(sk, P, [(cx + raio_mm - profundidade_mm, cy),
+                          (cx + raio_mm + fora, cy - meia), (cx + raio_mm + fora, cy + meia)])
+
+    feat = _extrudar(body, z0, z1, desenhar)
+    comp = body.parentComponent
+    m.update(feature=feat, padrao=_padrao_circular(comp, feat, n, _eixo_z(comp, centro), compute))
+    return m
