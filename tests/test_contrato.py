@@ -355,3 +355,49 @@ def test_validacao_sugere_faixas_para_cores_lado_a_lado():
     assert resultado["trocas_por_regiao"] == {}
     assert resultado["camadas_multicor"] == 20
     assert any("faixa de z própria" in s for s in resultado["sugestoes"])
+
+
+# face na mesa (F2, #58): a cor embutida começa em z = 0, ao lado da base
+def _aresta_em(x0, y0, x1, y1, nz_lado=0.0):
+    """Aresta em z = 0 com a caixa dada (cm) entre o fundo e a face do lado."""
+    caixa = Obj(minPoint=_ponto(x0, y0, 0), maxPoint=_ponto(x1, y1, 0))
+    return Obj(boundingBox=caixa, faces=[_face(-1.0), _face(nz_lado)])
+
+
+def _caixa(nome, x0, y0, x1, y1, z1, cor="cor_#112233", arestas=()):
+    return Obj(name=nome, edges=list(arestas), isSolid=True, volume=1.0,
+               appearance=Obj(name=cor),
+               boundingBox=Obj(minPoint=_ponto(x0, y0, 0), maxPoint=_ponto(x1, y1, z1)))
+
+
+def _placa_virada(chanfro_fora=-0.707):
+    """Base 4 × 2 cm com 25 camadas, chanfrada por fora, e duas letras embutidas de 4
+    camadas a partir de z = 0; o rebaixo da base repete o contorno de cada letra."""
+    letras = [(0.5, 0.5, 1.2, 1.5), (1.5, 0.5, 2.2, 1.5)]
+    rebaixo = [_aresta_em(x0, y0, x1, y0) for x0, y0, x1, _ in letras]
+    base = _caixa("slot1_base", 0, 0, 4, 2, 0.3,
+                  arestas=[_aresta_em(0, 0, 4, 0, chanfro_fora), *rebaixo])
+    corpos = [base]
+    for i, (x0, y0, x1, y1) in enumerate(letras):
+        corpos.append(_caixa(f"slot2_texto_{i + 1}", x0, y0, x1, y1, 0.048, cor="cor_#ffffff",
+                             arestas=[_aresta_em(x0, y0, x1, y0), _aresta_em(x0, y1, x1, y1)]))
+    return corpos
+
+
+def test_validacao_aceita_cor_embutida_na_mesa():
+    resultado = _validar(_placa_virada())
+
+    assert resultado["ok"] is True
+    assert resultado["erros"] == []
+    assert resultado["faixas_z"] == {"slot1": [[0.0, 3.0]], "slot2": [[0.0, 0.48]]}
+    assert resultado["camadas_multicor"] == 4
+    assert not any("sem chanfro" in a for a in resultado["avisos"])
+    assert not any("abaixo do topo" in s for s in resultado["sugestoes"])
+
+
+def test_validacao_na_mesa_ainda_avisa_borda_de_fora_sem_chanfro():
+    resultado = _validar(_placa_virada(chanfro_fora=0.0))
+
+    assert any("slot1_base: 1 aresta(s) de baixo sem chanfro" in a
+               for a in resultado["avisos"])
+    assert not any("slot2_texto" in a and "sem chanfro" in a for a in resultado["avisos"])

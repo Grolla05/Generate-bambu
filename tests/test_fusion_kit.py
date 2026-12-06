@@ -230,6 +230,35 @@ def test_estilo_cor_desconhecido(ruim):
         kit.estilo_embutido(ruim)
 
 
+@pytest.mark.parametrize("estilo", ["relevo", "embutido"])
+def test_face_na_mesa_sempre_embutido(estilo):
+    assert kit.estilo_da_face(estilo, True) == "embutido"
+    assert kit.estilo_da_face(estilo, False) == estilo
+
+
+def test_face_na_mesa_recusa_estilo_desconhecido():
+    with pytest.raises(ValueError, match="relevo, embutido"):
+        kit.estilo_da_face("gravado", True)
+
+
+def test_face_na_mesa_avisa_traco_abaixo_de_1_mm():
+    # Arial Black a 6 mm: ~0,9 mm de traço, passa do aviso geral (0,8) e não do da mesa
+    assert kit.aviso_traco("Arial Black", 6.0) is None
+    aviso = kit.aviso_face_na_mesa(True, "Arial Black", 6.0)
+    assert "descola" in aviso and "~0.90 mm" in aviso
+    assert kit.aviso_face_na_mesa(True, "Arial Black", 7.0) is None
+
+
+def test_face_na_mesa_aviso_usa_o_menor_texto_e_ignora_desligado():
+    assert kit.aviso_face_na_mesa(True, "Arial Black", 12.0, None) is None
+    assert "a 6.0 mm" in kit.aviso_face_na_mesa(True, "Arial Black", 12.0, 6.0)
+    assert kit.aviso_face_na_mesa(True, "Arial Black", None) is None
+
+
+def test_sem_face_na_mesa_nao_avisa():
+    assert kit.aviso_face_na_mesa(False, "Arial", 3.0) is None
+
+
 def test_arial_de_6_mm_avisa_traco_fino():
     assert kit.traco_estimado("Arial", 6.0) == pytest.approx(0.54)
     assert "pode sumir" in kit.aviso_traco("Arial", 6.0)
