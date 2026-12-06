@@ -837,3 +837,118 @@ def test_espacamento_fora_da_faixa(pct):
     with pytest.raises(ValueError):
         kit.checar_espacamento(pct)
 
+
+
+# --- vaso em spline e torção (F6) -------------------------------------------
+
+RAIOS_ISSUE = [30.0, 38.0, 42.0, 34.0, 28.0]
+
+
+def _spline_issue():
+    return kit.spline_natural(RAIOS_ISSUE, kit.alturas_dos_raios(5, 4.0, 79.24))
+
+
+def test_alturas_dos_raios_iguais_do_pe_a_boca():
+    assert kit.alturas_dos_raios(5, 4.0, 84.0) == [4.0, 24.0, 44.0, 64.0, 84.0]
+    with pytest.raises(ValueError, match="ao menos 3"):
+        kit.alturas_dos_raios(2, 0.0, 10.0)
+    with pytest.raises(ValueError, match="subir"):
+        kit.alturas_dos_raios(4, 10.0, 10.0)
+
+
+def test_spline_natural_passa_pelos_pontos_de_controle():
+    zs = kit.alturas_dos_raios(5, 4.0, 79.24)
+    pts = kit.spline_natural(RAIOS_ISSUE, zs, por_trecho=10)
+    assert len(pts) == 4 * 10 + 1
+    for r, z in zip(RAIOS_ISSUE, zs, strict=True):
+        assert kit.raio_em(pts, z) == pytest.approx(r, abs=1e-9)
+    assert [z for _, z in pts] == sorted(z for _, z in pts)
+
+
+def test_spline_de_pontos_alinhados_e_a_reta():
+    pts = kit.spline_natural([30.0, 32.0, 34.0, 36.0], [0.0, 10.0, 20.0, 30.0])
+    for r, z in pts:
+        assert r == pytest.approx(30.0 + z / 5)
+
+
+@pytest.mark.parametrize(("raios", "alturas"), [
+    ([30.0, -1.0, 30.0], [0.0, 10.0, 20.0]),
+    ([30.0, 31.0, 32.0], [0.0, 10.0, 10.0]),
+    ([30.0, 31.0], [0.0, 10.0]),
+])
+def test_spline_recusa_entrada_ruim(raios, alturas):
+    with pytest.raises(ValueError):
+        kit.spline_natural(raios, alturas)
+
+
+def test_spline_da_issue_fica_abaixo_de_45_graus_em_toda_a_curva():
+    ang = kit.checar_balanco_curva(_spline_issue())
+    assert 20 < ang < 45
+
+
+def test_balanco_e_conferido_ponto_a_ponto_nao_so_da_base_ao_topo():
+    """Base e topo iguais (0° entre eles), barriga que abre demais no meio: recusa."""
+    pts = kit.spline_natural([30.0, 50.0, 30.0], [0.0, 15.0, 30.0])
+    assert math.degrees(math.atan2(abs(pts[-1][0] - pts[0][0]), 30.0)) == 0
+    with pytest.raises(ValueError, match="pede suporte") as erro:
+        kit.checar_balanco_curva(pts, "perfil em spline")
+    assert "perto de z" in str(erro.value)
+
+
+def test_curva_que_dobra_para_baixo_passa_de_90_graus():
+    ang, z = kit.balanco_da_curva([(30.0, 0.0), (31.0, 5.0), (32.0, 4.0)])
+    assert ang > 90 and z == pytest.approx(4.5)
+
+
+def test_raio_em_interpola_e_prolonga_as_pontas():
+    pts = [(30.0, 0.0), (32.0, 10.0), (32.0, 20.0)]
+    assert kit.raio_em(pts, 5.0) == pytest.approx(31.0)
+    assert kit.raio_em(pts, 15.0) == pytest.approx(32.0)
+    assert kit.raio_em(pts, -5.0) == pytest.approx(29.0)
+    assert kit.raio_em(pts, 25.0) == pytest.approx(32.0)
+
+
+def test_torcidas_sem_giro_em_parede_reta_e_o_facetado_do_f5():
+    reto = [(30.0, 4.0), (40.0, 77.64)]
+    f6 = kit.secoes_torcidas(reto, 8, 1.6, 0.0)
+    f5 = kit.secoes_facetado(30.0, 4.0, 40.0, 77.64, 8, 1.6)
+    assert [(z, a) for z, a, _ in f6["secoes"]] == pytest.approx(f5["secoes"])
+    assert f6["nucleo"] == pytest.approx(f5["nucleo"])
+    assert f6["parede_min_mm"] == f5["parede_min_mm"]
+
+
+def test_torcao_gira_por_igual_e_saia_e_telhado_nao_giram():
+    f = kit.secoes_torcidas([(30.0, 4.0), (40.0, 77.64)], 6, 1.6, 30.0)
+    giros = [g for _, _, g in f["secoes"]]
+    assert giros[0] == 0 and giros[1] == 0          # saia
+    assert giros[-1] == giros[-2] == 30.0           # telhado
+    passos = [b - a for a, b in zip(giros[1:-1], giros[2:-1], strict=False)]
+    assert max(passos) <= kit.PASSO_TORCAO + 1e-9
+    assert max(passos) - min(passos) < 1e-3
+    assert f["passo_graus"] == pytest.approx(3.0)
+
+
+def test_torcao_aumenta_o_balanco_e_demais_e_recusada():
+    reto = [(30.0, 4.0), (40.0, 77.64)]
+    sem = kit.secoes_torcidas(reto, 6, 1.6, 0.0)["balanco_graus"]
+    com = kit.secoes_torcidas(reto, 6, 1.6, 60.0)["balanco_graus"]
+    assert com > sem
+    with pytest.raises(ValueError, match="torcido"):
+        kit.secoes_torcidas(reto, 6, 1.6, 200.0)
+
+
+def test_torcidas_seguem_a_spline_com_nucleo_no_meio_da_parede():
+    pts = [p for p in _spline_issue() if p[1] <= 77.64]
+    f = kit.secoes_torcidas(pts, 8, 1.6, 45.0)
+    assert f["n_secoes"] <= kit.SECOES_MAX
+    assert len(f["nucleo"]) <= kit.NUCLEO_MAX
+    for z, a, _ in f["secoes"][1:-1]:               # face tangente à parede, menos o recuo
+        assert a == pytest.approx(kit.raio_em(pts, z) - kit.RECUO_FACETA, abs=1e-3)
+    for z, r in f["nucleo"][1:-1]:
+        assert r == pytest.approx(kit.raio_em(pts, z) - 0.8, abs=1e-3)
+    assert f["balanco_graus"] <= 45
+
+
+def test_torcidas_limita_as_secoes():
+    f = kit.secoes_torcidas([(30.0, 4.0), (40.0, 77.64)], 12, 1.6, 120.0)
+    assert f["n_secoes"] == kit.SECOES_MAX
