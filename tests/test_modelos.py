@@ -177,3 +177,13 @@ def test_modelo_com_texto_devolve_traco_e_aviso(arquivo):
     if "kit.texto_que_cabe(" not in codigo:
         pytest.skip("sem texto")
     assert "traco_texto_mm=" in codigo and "aviso_texto=" in codigo
+
+
+def test_porta_copo_apoia_o_copo_na_borda_e_nao_no_texto():
+    codigo = _codigo(MODELOS / "porta_copo.py")
+
+    def valor(nome):
+        return int(re.search(rf"^{nome} = (\d+)", codigo, re.MULTILINE).group(1))
+
+    assert valor("BORDA_CAMADAS") - valor("TEXTO_CAMADAS") >= valor("FOLGA_COPO_CAMADAS")
+    assert "apoio_copo='anel'" in codigo

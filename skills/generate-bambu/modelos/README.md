@@ -23,7 +23,7 @@ na primeira vez que usar uma delas, rode, valide e confira as vistas antes de mo
 | Arquivo | Peça | Slots | Parâmetros principais | Pegadinha que já resolve |
 |---|---|---|---|---|
 | `chaveiro.py` | placa com furo e nome em relevo, 60 × 30 mm | 1 placa, 2 nome | `NOME`, `LARGURA`, `ALTURA`, `FURO` | nome encolhe até caber ao lado do furo; para abaixo de 6 mm |
-| `porta_copo.py` | disco Ø90 com borda e texto em relevo | 1 disco, 2 borda + texto | `DIAMETRO`, `TEXTO`, `BORDA`, `CHANFRO_BASE` | chanfro só na aresta de baixo, antes do relevo |
+| `porta_copo.py` | disco Ø90 com borda e texto em relevo | 1 disco, 2 borda + texto | `DIAMETRO`, `TEXTO`, `BORDA_CAMADAS`, `TEXTO_CAMADAS` | copo apoia só no anel: borda 3 camadas acima do texto; chanfro antes do relevo |
 | `placa_texto.py` | letreiro 150 × 50 mm com moldura | 1 placa, 2 moldura, 3 texto se a cor for outra | `TEXTO`, `LARGURA`, `ALTURA`, `COR_TEXTO` | texto que transborda a caixa do `setAsMultiLine`; slot do texto segue a cor |
 | `vaso.py` | vaso de revolução, 80 mm | 1 vaso | `ALTURA_CAMADAS`, `RAIO_BASE`, `RAIO_TOPO`, `PAREDE` | Y do sketch é −Z no plano XZ; recusa parede acima de 45° |
 | `caixa_tampa.py` | caixa 80 × 60 × 40 mm e tampa de encaixe | 1 caixa e tampa; 2 tampa se `COR_TAMPA` for outra | `COMPRIMENTO`, `LARGURA`, `ALTURA_CAMADAS`, `FOLGA`, `COR_TAMPA` | aba da tampa por dentro da parede menos a `folga`; duas cores lado a lado avisam ~67 camadas com troca |

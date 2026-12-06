@@ -1,6 +1,10 @@
 """Porta-copo redondo: disco com borda e texto em relevo, duas cores.
 
 slot1 = disco, slot2 = borda + texto (mesma cor, mesmo slot).
+O copo apoia só no anel: a borda tem BORDA_CAMADAS e o texto, menos
+(TEXTO_CAMADAS), com pelo menos FOLGA_COPO_CAMADAS de diferença. Assim a
+condensação não fica presa entre as letras, o copo não balança e o relevo não
+gasta. Texto embutido rente (#56) vira o padrão quando entrar.
 Mude só o bloco de parâmetros e rode o arquivo inteiro com fusion_mcp_execute
 (featureType "script"), com HELPERS apontando para a pasta helpers/ da skill.
 Chanfro na aresta de baixo contra empenamento. O texto encolhe até caber no
@@ -21,7 +25,8 @@ BORDA = 3.0            # largura do anel em relevo
 RECUO = 1.0            # distância do anel até a beira do disco
 MARGEM = 4.0           # folga entre anel e texto
 BASE_CAMADAS = 30      # 30 x 0,12 = 3,60 mm
-RELEVO_CAMADAS = 6     # 6 x 0,12 = 0,72 mm
+BORDA_CAMADAS = 12     # 12 x 0,12 = 1,44 mm: o copo apoia aqui
+TEXTO_CAMADAS = 7      # 7 x 0,12 = 0,84 mm, abaixo da borda
 CHANFRO_BASE = 0.6     # aresta de baixo, contra o pé de elefante; 0 desliga
 FONTE = 'Arial Black'
 TEXTO_MIN_MM = 6.0
@@ -32,6 +37,7 @@ COR_RELEVO = '#f1c40f'
 
 HELPERS = r'<pasta da skill>/helpers'   # o agente troca pela pasta real da skill
 CAMADA = 0.12
+FOLGA_COPO_CAMADAS = 3  # 0,36 mm: o fundo do copo não encosta nas letras
 NB = adsk.fusion.FeatureOperations.NewBodyFeatureOperation
 
 
@@ -58,6 +64,9 @@ def carregar_kit():
 
 
 def run(context):
+    if TEXTO and BORDA_CAMADAS - TEXTO_CAMADAS < FOLGA_COPO_CAMADAS:
+        raise RuntimeError(f'borda com {BORDA_CAMADAS} camadas e texto com {TEXTO_CAMADAS}: o copo '
+                           f'encosta nas letras; deixe a borda {FOLGA_COPO_CAMADAS} camadas acima')
     kit = carregar_kit()
     cm = kit.cm
     app, des, root = kit.documento_novo()
@@ -68,7 +77,8 @@ def run(context):
     up = des.userParameters
     up.add('camada', VI.createByString(f'{CAMADA} mm'), 'mm', 'altura de camada')
     up.add('base', VI.createByString(f'{BASE_CAMADAS} * camada'), 'mm', 'disco')
-    up.add('relevo', VI.createByString(f'{RELEVO_CAMADAS} * camada'), 'mm', 'borda e texto')
+    up.add('borda', VI.createByString(f'{BORDA_CAMADAS} * camada'), 'mm', 'anel, onde o copo apoia')
+    up.add('texto', VI.createByString(f'{TEXTO_CAMADAS} * camada'), 'mm', 'texto, abaixo da borda')
 
     raio = DIAMETRO / 2
     sk = root.sketches.add(root.xYConstructionPlane)
@@ -89,7 +99,7 @@ def run(context):
     sk2.sketchCurves.sketchCircles.addByCenterRadius(P(0, 0, 0), cm(r_fora))
     sk2.sketchCurves.sketchCircles.addByCenterRadius(P(0, 0, 0), cm(r_dentro))
     anel_prof = kit.perfil_por_area(sk2, maior=False)
-    anel = ext.addSimple(anel_prof, VI.createByString('relevo'), NB).bodies.item(0)
+    anel = ext.addSimple(anel_prof, VI.createByString('borda'), NB).bodies.item(0)
     anel.name = 'slot2_borda'
     kit.colorir(anel, COR_RELEVO)
 
@@ -105,7 +115,7 @@ def run(context):
         if alt < TEXTO_MIN_MM:
             raise RuntimeError(f'texto a {alt:.1f} mm fica abaixo de {TEXTO_MIN_MM} mm: '
                                'encurte o texto ou aumente DIAMETRO')
-        letras = ext.addSimple(texto['texto'], VI.createByString('relevo'), NB)
+        letras = ext.addSimple(texto['texto'], VI.createByString('texto'), NB)
         for i in range(letras.bodies.count):
             b = letras.bodies.item(i)
             b.name = f'slot2_texto_{i + 1}'
@@ -118,5 +128,8 @@ def run(context):
                           traco_texto_mm=texto.get('traco_mm'),
                           aviso_texto=texto.get('aviso'),
                           total_mm=[DIAMETRO, DIAMETRO,
-                                    round((BASE_CAMADAS + RELEVO_CAMADAS) * CAMADA, 2)],
+                                    round((BASE_CAMADAS + BORDA_CAMADAS) * CAMADA, 2)],
+                          apoio_copo='anel',
+                          borda_acima_do_texto_mm=round(
+                              (BORDA_CAMADAS - TEXTO_CAMADAS) * CAMADA, 2),
                           slots={1: COR_BASE, 2: COR_RELEVO}), ensure_ascii=False))
