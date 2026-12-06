@@ -24,6 +24,7 @@ BASE_CAMADAS = 25      # 25 x 0,12 = 3,00 mm
 RELEVO_CAMADAS = 7     # 7 x 0,12 = 0,84 mm
 FONTE = 'Arial Black'
 TEXTO_MIN_MM = 6.0
+TEXTO_PROP_MAX = 0.6     # letra <= 60% da altura livre
 COR_BASE = '#c0392b'
 COR_TEXTO = '#ffffff'
 # ----------------------------------------------------------------------------
@@ -94,11 +95,13 @@ def run(context):
     sk2 = root.sketches.add(kit.plano_em(root, 'base'))
     x0 = x_rasgo + RASGO[0] / 2 + MARGEM
     x1 = LARGURA / 2 - MARGEM
-    txt, alt = kit.texto_que_cabe(sk2, NOME, x0, x1, ALTURA - 2 * MARGEM, FONTE)
+    area = (x0, -ALTURA / 2 + MARGEM, x1, ALTURA / 2 - MARGEM)
+    texto = kit.texto_que_cabe(sk2, NOME, area, FONTE, TEXTO_PROP_MAX)
+    alt = texto['altura_mm']
     if alt < TEXTO_MIN_MM:
         raise RuntimeError(f'nome a {alt:.1f} mm fica abaixo de {TEXTO_MIN_MM} mm: '
                            'encurte o nome ou aumente LARGURA')
-    letras = ext.addSimple(txt, VI.createByString('relevo'), NB)
+    letras = ext.addSimple(texto['texto'], VI.createByString('relevo'), NB)
     for i in range(letras.bodies.count):
         b = letras.bodies.item(i)
         b.name = f'slot2_texto_{i + 1}'
@@ -106,6 +109,7 @@ def run(context):
 
     app.activeViewport.fit()
     print(json.dumps(dict(peca='tag_nome', texto_mm=round(alt, 2),
+                          bbox_texto_mm=texto['bbox_mm'], folga_texto_mm=texto['folga_mm'],
                           total_mm=[LARGURA, ALTURA,
                                     round((BASE_CAMADAS + RELEVO_CAMADAS) * CAMADA, 2)],
                           slots={1: COR_BASE, 2: COR_TEXTO}), ensure_ascii=False))
