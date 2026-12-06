@@ -3,7 +3,13 @@
 import time
 
 import pytest
-from agrupar_3mf import bandas_de_cor, imprimibilidade, montar_3mf
+from agrupar_3mf import (
+    bandas_de_cor,
+    contato_mesa,
+    imprimibilidade,
+    montar_3mf,
+    problemas_da_base,
+)
 
 # Cubo unitário com faces para fora.
 _V = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)]
@@ -86,6 +92,27 @@ def test_torre_alta_de_base_pequena():
     problemas = imprimibilidade([_slot("slot1", _caixa(0, 0, 0, 5, 5, 40))])
 
     assert {"base_pequena", "pode_tombar"} <= {p["codigo"] for p in problemas}
+
+
+def test_peca_que_toca_a_mesa_num_ponto():
+    # Octaedro em pé: só o vértice de baixo encosta (como a esfera do Blender).
+    vs = [(0, 0, 0), (10, 0, 10), (0, 10, 10), (-10, 0, 10), (0, -10, 10), (0, 0, 20)]
+    anel = [1, 2, 3, 4]
+    ts = [(0, anel[(i + 1) % 4], anel[i]) for i in range(4)] \
+        + [(5, anel[i], anel[(i + 1) % 4]) for i in range(4)]
+    corpo = {"slot": "slot1", "cor": "#FF0000FF", "verts": vs, "tris": ts}
+
+    assert contato_mesa([("slot1", "slot1", vs, ts)])["lados_mm"] == [0.0, 0.0]
+    base = [p for p in imprimibilidade([corpo]) if p["codigo"] == "base_pequena"]
+    assert base and "ponto" in base[0]["msg"]
+
+
+def test_contato_mesa_mede_o_fundo():
+    vs, ts = _caixa(0, 0, 0, 20, 30, 5)
+    contato = contato_mesa([("slot1", "c", vs, ts)])
+
+    assert contato == {"area_mm2": 600.0, "lados_mm": [20.0, 30.0], "altura_mm": 5.0}
+    assert problemas_da_base(contato) == []
 
 
 def test_relevo_menor_que_duas_camadas():
