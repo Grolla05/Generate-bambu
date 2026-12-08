@@ -79,11 +79,32 @@ flowchart LR
 - The whole part fits in **250 × 250 × 250 mm** (Bambu Lab A1)
 - At most **4 color slots** (AMS Lite)
 - **No interference** between bodies and no default Fusion color
-- Minimum thicknesses, floating bodies, overhangs and small bases checked by `validar.py` against the A1 FDM rules
+- **Support** for every body above the bed: warning below 95% supported, error below 50%
+- **Chamfered bottom edge** (against elephant's foot), plus **color changes by region** and **color bands** counted, so purge isn't wasted
+- **Font stroke** below 0.8 mm and text **contrast** below 3:1 (WCAG) become warnings
+- Minimum thicknesses, small islands, overhangs, small bases and parts that may tip over checked by `validar.py` against the A1 FDM rules
+
+After validation the agent checks the part by eye: top, front and **bottom** views, a **close-up of the detail** (the text, the smallest relief) and a **section view** of hollow parts.
 
 ### 🧱 Base parts
 
-For the most common requests the agent doesn't start from scratch: [`modelos/`](skills/generate-bambu/modelos/) has five scripts already run and validated in Fusion (keychain, coaster, sign with text, vase, box with lid) and six new ones not yet run there (gear, phone stand, luggage tag, drawer organizer, card holder, table sign). It changes only the parameter block at the top and runs the file.
+For the most common requests the agent doesn't start from scratch: [`modelos/`](skills/generate-bambu/modelos/) has **16 base parts**, all run and validated in Fusion. It changes only the parameter block at the top and runs the file.
+
+| Group | Parts |
+|---|---|
+| With a name or text | keychain, keychain following the name's outline, luggage tag, table sign, sign with text, coaster, medal or fridge magnet, standing sign (cake topper) |
+| Utility | box with lid, drawer organizer, phone stand, card holder, gear |
+| Decor | vase (straight or curved profile, ribs, faceted, twist, vase mode) |
+| Yours | your own logo or drawing, imported from SVG or DXF |
+
+The shared code lives in [`helpers/fusion_kit.py`](skills/generate-bambu/helpers/fusion_kit.py), so every part comes out well finished:
+
+- **Text that fits:** measured on width and real height (accents and descenders), centered by its shape, with breathing room to the edge; one or several lines, or on an arc; optional outline.
+- **Treated edges:** chamfer on the bottom edge, fillet or chamfer on top and rounded inner corners on hollow parts.
+- **Color your way:** `ESTILO_COR` raised or **inlaid** flush with the surface, and `FACE_NA_MESA` to print the decorated face on the textured plate, with mirrored text.
+- **Ready-made fittings:** magnet pocket (with the pause layer), nut, heat-set insert, countersunk hole, keyhole hanger and alignment pin.
+- **Textures:** ribs, grooves, faceted, knurled and honeycomb vented floors.
+- **Colors that exist:** picked from your filament catalog (`cores.json`), with the spool's name in the message.
 
 ---
 
@@ -260,7 +281,7 @@ Create a 70 x 50 mm party favor with the date "12/10" and a gold frame.
 2. The part appears **open in Fusion**, with the final dimensions, the list of slots (color, height, layers) and any layer adjustments made.
 3. It asks whether you approve. Ask for changes as many times as you want.
 4. With the OK, it exports, slices and shows **time and grams**. Printing is up to you, in Bambu Studio.
-5. It asks **"can I send it to print?"** and waits for your answer.
+5. It **doesn't print**: it says the project is ready in Bambu Studio and waits for you to click *Print plate*.
 
 ---
 
@@ -268,7 +289,9 @@ Create a 70 x 50 mm party favor with the date "12/10" and a gold frame.
 
 | Decision | Why |
 |---|---|
-| 🧩 **Modeling only in Fusion (or Blender)** | No SVG, code-generated mesh or OpenSCAD. The part has to be truly editable: changing a dimension means editing a parameter, not redrawing. |
+| 🧩 **Fusion for exact dimensions, Blender for organic shapes** | No agent-generated SVG, code-generated mesh or OpenSCAD. The part has to be truly editable: changing a dimension means editing a parameter, not redrawing. Blender is only for stylized creatures and figures. |
+| 🖼️ **Your logo can come in; the agent doesn't draw one** | An SVG or DXF **you provide** (your own or licensed logo) becomes a Fusion sketch and follows the same flow. The agent never generates SVG instead of modeling. |
+| 🧰 **One shared kit for every part** | Text, chamfer, finishing and color live in `fusion_kit.py`. A fix applies to all 16 parts at once, without drifting. |
 | 📐 **Heights in multiples of the layer** | The slicer can't make 0.8 mm with 0.12 mm layers. The skill rounds (0.8 mm becomes 0.84 mm) and **reports every adjustment**, so you approve the part that will actually come out. |
 | 🎨 **One body per color, one object per slot** | The color is painted on the `.3mf` mesh, and each AMS slot becomes one object. Bambu Studio opens the project with the right colors. |
 | 🛑 **Two mandatory stops** | Approve the shape (step 2) and authorize printing (step 6). Plastic and machine hours are only spent with your confirmation. |
@@ -298,6 +321,7 @@ Generate-bambu/
 │   └── generate-bambu/
 │       ├── SKILL.md                # the six-step flow
 │       ├── config.example.json     # template for the local configuration
+│       ├── perfil.example.md       # template for your profile (usage context)
 │       ├── agents/
 │       │   └── openai.yaml         # Codex: MCP dependency and invocation
 │       ├── referencias/
@@ -308,16 +332,17 @@ Generate-bambu/
 │       │   ├── boas-praticas.md    # where --intencao profiles and settings come from
 │       │   ├── fdm-a1.md           # A1 thicknesses, clearances, orientation and overhangs
 │       │   └── limites.md          # triage of what fits (or not) the method
-│       ├── modelos/                # base parts tested in Fusion, parameters at the top
+│       ├── modelos/                # 16 base parts run in Fusion, parameters at the top
 │       ├── helpers/
 │       │   ├── agrupar_3mf.py      # groups the 3MF into one object per slot
-│       │   ├── fusion_kit.py       # shared Fusion functions for the base parts
+│       │   ├── fusion_kit.py       # Fusion kit: text, finishing, inlay, fittings, textures, camera, import
 │       │   └── blender_3mf.py      # runs inside Blender: validates and exports
 │       └── scripts/
 │           ├── config.py           # local configuration and access code
 │           ├── diagnostico.py      # what is ready on this machine
 │           ├── detectar_modeladores.py  # which modeler to use
 │           ├── validar.py          # printability: thin walls, floating bodies, overhangs
+│           ├── agrupar.py          # grouping CLI (the helper is pasted into Fusion)
 │           ├── fatiar.py           # slices through the Bambu Studio CLI
 │           ├── boas_praticas.py    # profile and slicer settings from intent and geometry
 │           ├── slicers/            # OrcaSlicer (same flow), PrusaSlicer and Cura (G-code)
@@ -374,10 +399,11 @@ Model colors come from the filament catalog `~/.generate-bambu/cores.json` (name
 
 ## ⚠️ Limitations
 
-- **Constructed geometry only.** Fusion does booleans, fillets, chamfers, shells, threads and text. Faces, bodies and realistic animals don't fit the method.
+- **Constructed geometry in Fusion, stylized shapes in Blender.** Fusion does booleans, fillets, chamfers, shells, threads and text; Blender covers low-poly or smooth creatures and figures. Faces, bodies and realistic animals don't fit the method.
 - **Up to 4 colors**, from the 4 AMS Lite slots. Above 2 colors, filament purge cost goes up.
 - **250 × 250 × 250 mm volume**, the Bambu Lab A1 limit.
-- **The print profile doesn't travel inside the `.3mf`.** The 0.12 mm layer height is set in Bambu Studio for each project.
+- **In the click-based plan B, the print profile doesn't travel inside the `.3mf`.** Through `fatiar.py` the project already carries the profile; only when you open the `.3mf` by hand in Bambu Studio do you set the 0.12 mm layer.
+- **Base parts checked in Fusion, not on the bed.** All of them ran in Fusion with validation passing, but there is no record yet of each one printed.
 - **Screen control is optional and fragile.** It only comes in as plan B, if script slicing fails. If a click has no effect, the skill stops and asks instead of retrying blindly. It never clicks *Print plate*.
 - **A multicolor part that covers almost the whole bed on both axes is refused:** there is no room for the purge tower.
 - **Fusion license.** With the *Education* license (non-commercial use), parts are fine for personal use and gifts. To **sell** what you print, review your Fusion license first.
@@ -394,7 +420,7 @@ On every push and pull request, GitHub Actions ([`ci.yml`](.github/workflows/ci.
 | **Tests** | `compileall` and `pytest` on Python **3.10, 3.11, 3.12 and 3.13** (Ubuntu) |
 | **Tests (Windows)** | `compileall` and the full `pytest` on Windows with Python 3.12, including `instalar.ps1` on Windows PowerShell 5.1 against a fake user folder |
 
-Tests cover `agrupar_3mf.py` with synthetic 3MFs (grouping by slot, volumes, closed meshes, colors, transforms and rejection of invalid input), the syntax of the Python snippets in the docs, the shape of the base parts, the evaluation cases, consistency of each agent's manifest, and the installer.
+Tests cover `agrupar_3mf.py` with synthetic 3MFs (grouping by slot, volumes, closed meshes, colors, transforms and rejection of invalid input), step 1c validation with a fake `adsk` (chamfer, color changes, support), the pure functions of `fusion_kit.py`, the shape of every base part, the syntax of the Python snippets in the docs, the evaluation cases, consistency of each agent's manifest, and the installer. Over 1,100 tests in all.
 
 To run locally:
 
@@ -412,7 +438,12 @@ pytest
 - [x] Support for other Bambu Lab printers (A1 mini and P1S, checked only up to slicing)
 - [x] Print profile saved with the project
 - [ ] Verify script export against real Fusion
-- [x] Library of base parts (keychain, coaster, sign, vase, box) as starting points
+- [x] Library of 16 base parts, all run in Fusion
+- [x] Automatic finishing: two-axis text fit, bottom chamfer, treated top, inlaid color, face on the bed
+- [x] Support, stroke, contrast and color-change checks before export
+- [x] Batches of copies, material per slot, AMS mapping and other slicers (OrcaSlicer, PrusaSlicer, Cura)
+- [x] Import your own logo (SVG or DXF)
+- [ ] Print each base part and record the result
 - [x] Evaluations comparing how each agent respects the mandatory stops ([`evals/`](evals/))
 - [x] English version of the documentation
 - [ ] Demo screenshots and GIF
