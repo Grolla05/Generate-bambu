@@ -1,9 +1,13 @@
 """Passo 0: qual modelador usar nesta peça, e por quê.
 
-    python detectar_modeladores.py --tipo preciso|organico|qualquer
+    python detectar_modeladores.py --tipo preciso|organico|qualquer|litofania [--builds-3d]
 
 O tipo vem da sua leitura do pedido. A decisão é de `escolher()`, uma função pura. Medida
 exata é sempre Fusion, porque malha não tem parâmetros. Stdlib pura.
+
+O 3D Builds do claude.ai não é programa instalado: só o agente sabe se o tem, e avisa com
+--builds-3d. Com ele, a peça sai lá, salvo modelador.preferido em "fusion" ou "blender" e
+a litofania, que é sempre do Blender. Sem --builds-3d, vale só o que está na máquina.
 
 A porta do add-on do Blender não é documentada: o MCP se prova chamando a ferramenta
 `get_objects_summary`, e sem ele o Blender roda por `--background`.
@@ -96,9 +100,31 @@ def uso_fusion():
     return max((os.path.getmtime(i) for i in itens), default=None)
 
 
-def escolher(fusion, blender, tipo, preferido=None, fusion_conectado=False, usos=None):
+def _com_3dbuilds(fusion, blender, tipo, preferido):
+    # O Blender não faz medida exata: a preferência por ele não vale numa peça precisa.
+    if preferido in ("fusion", "blender") and not (preferido == "blender" and tipo == "preciso"):
+        if {"fusion": fusion, "blender": blender}[preferido]:
+            return {"modelador": preferido, "perguntar": False,
+                    "motivo": "modelador.preferido vale sobre o 3D Builds."}
+        return {"modelador": None, "perguntar": True,
+                "motivo": f"O preferido é o {preferido.capitalize()}, que não está instalado: "
+                          "pergunte se pode usar o 3D Builds, não troque em silêncio."}
+    return {"modelador": "3dbuilds", "perguntar": False,
+            "motivo": "O 3D Builds está disponível neste agente."}
+
+
+def escolher(fusion, blender, tipo, preferido=None, fusion_conectado=False, usos=None,
+             builds_3d=False):
     """Devolve {modelador, motivo, perguntar}. modelador None quer dizer: pare ou pergunte."""
     usos = usos or {}
+    if tipo == "litofania":
+        if blender:
+            return {"modelador": "blender", "perguntar": False,
+                    "motivo": "Litofania sai da foto no Blender."}
+        return {"modelador": None, "perguntar": False,
+                "motivo": "Litofania pede o Blender, que não está instalado."}
+    if builds_3d:
+        return _com_3dbuilds(fusion, blender, tipo, preferido)
     if not fusion and not blender:
         return {"modelador": None, "perguntar": False,
                 "motivo": "Nem Fusion nem Blender instalados: peça para instalar um."}
@@ -134,7 +160,10 @@ def escolher(fusion, blender, tipo, preferido=None, fusion_conectado=False, usos
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--tipo", choices=("preciso", "organico", "qualquer"), required=True)
+    parser.add_argument("--tipo", choices=("preciso", "organico", "qualquer", "litofania"),
+                        required=True)
+    parser.add_argument("--builds-3d", action="store_true",
+                        help="o agente tem o 3D Builds do claude.ai")
     args = parser.parse_args(argv)
 
     try:
@@ -149,7 +178,7 @@ def main(argv=None):
         "blender": {"exe": blender},
         "escolha": escolher(bool(fusion), bool(blender), args.tipo,
                             config["modelador"]["preferido"], conectado,
-                            {"fusion": uso_fusion(), "blender": uso_blender()}),
+                            {"fusion": uso_fusion(), "blender": uso_blender()}, args.builds_3d),
     })
     return 0
 

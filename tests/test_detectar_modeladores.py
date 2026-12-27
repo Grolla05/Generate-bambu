@@ -52,6 +52,53 @@ def test_nenhum_instalado():
     assert r["modelador"] is None and r["perguntar"] is False
 
 
+com_3dbuilds = [
+    # fusion, blender, tipo, preferido, esperado
+    (True, True, "preciso", None, "3dbuilds"),
+    (True, True, "organico", None, "3dbuilds"),
+    (True, True, "qualquer", None, "3dbuilds"),
+    (False, False, "qualquer", None, "3dbuilds"),
+    (True, True, "qualquer", "3dbuilds", "3dbuilds"),
+    (True, True, "preciso", "fusion", "fusion"),
+    (True, True, "organico", "blender", "blender"),
+    (True, True, "preciso", "blender", "3dbuilds"),
+    (False, True, "qualquer", "fusion", None),
+    (True, True, "litofania", None, "blender"),
+    (True, False, "litofania", None, None),
+]
+
+
+@pytest.mark.parametrize("fusion, blender, tipo, preferido, esperado", com_3dbuilds)
+def test_tabela_com_3d_builds(fusion, blender, tipo, preferido, esperado):
+    r = dm.escolher(fusion, blender, tipo, preferido, builds_3d=True)
+
+    assert r["modelador"] == esperado
+    assert r["motivo"]
+
+
+def test_preferido_ausente_pergunta_antes_de_ir_para_o_3d_builds():
+    r = dm.escolher(False, True, "qualquer", "fusion", builds_3d=True)
+
+    assert r["perguntar"] is True and "não troque" in r["motivo"]
+
+
+def test_sem_3d_builds_a_preferencia_por_ele_e_ignorada():
+    r = dm.escolher(True, False, "qualquer", "3dbuilds")
+
+    assert r["modelador"] == "fusion"
+
+
+@pytest.mark.parametrize("flag, esperado", [([], "fusion"), (["--builds-3d"], "3dbuilds")])
+def test_main_so_usa_o_3d_builds_com_a_flag(flag, esperado, tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("GENERATE_BAMBU_CONFIG", str(tmp_path / "config.json"))
+    monkeypatch.setattr(dm, "achar_fusion", lambda: "C:/falso/Fusion360.exe")
+    monkeypatch.setattr(dm, "achar_blender", lambda _config: None)
+    monkeypatch.setattr(dm.diagnostico, "testar_mcp", lambda _url: {"estado": "porta_fechada"})
+
+    assert dm.main(["--tipo", "qualquer", *flag]) == 0
+    assert json.loads(capsys.readouterr().out)["escolha"]["modelador"] == esperado
+
+
 def _config(exe=None):
     config = json.loads(json.dumps(cfg.PADRAO))
     config["modelador"]["blender_exe"] = exe
