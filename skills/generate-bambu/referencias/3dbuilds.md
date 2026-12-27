@@ -23,6 +23,9 @@ O que esta skill proíbe ou exige vale mais que o guia:
 - **Você nunca imprime.** Não use `--help send`, nem conector ou programa que fale com a
   impressora.
 - **Triagem (passo 0) antes de criar o artifact:** design de terceiro não vira modelo.
+- **Não faça, salvo se o usuário pedir:** o esboço do começo (`sketch-*.txt`), as abas
+  *Try it* e *Build it* e a entrega do trabalho a agentes de fundo. O guia pede, mas este
+  fluxo vai da modelagem direto à parada do passo 2. Escopo e segurança do guia continuam.
 
 Precisa de Node 22+. Os arquivos sobem para um artifact privado no claude.ai: diga isso
 antes de subir logo ou foto do usuário.
@@ -64,6 +67,8 @@ part "Base" {
     contorno = rect(60 mm, 22 mm, corner: 6 mm) - circle(d: 4.5 mm, center: [-24 mm, 0])
   }
   base = extrude(plano, 25 * camada)
+  // Chanfro embaixo, contra o pé de elefante
+  chanfro = chamfer(edges(base.bottom, base.sides), 0.5 mm)
   frame origem = place(origin: [0, 0, 0], z: [0, 0, 1])
 }
 ```
@@ -129,10 +134,14 @@ cad <root>/project --picture <root>/look.png
 cad <root>/project --check "no_collisions(sweep: [])"
 cad <root>/project --only nome.part --check "min_wall >= 0.8 mm"
 cad <root>/project --section y=0mm --picture <root>/corte.png
+cad <root>/project --show nome --view top --picture <root>/detalhe.png
 ```
 
-`--picture` traz iso, fundo, frente e topo: olhe os itens do 1d do `SKILL.md`. UNKNOWN num
-check não é aprovação. A prévia do usuário é o link do artifact.
+`--picture` traz iso, fundo, frente e topo: olhe os itens do 1d do `SKILL.md`. O zoom no
+detalhe é o `--show` com o nome da peça na montagem: o quadro se ajusta ao que aparece.
+Não há zoom para um pedaço de uma peça grande; se o detalhe ficar pequeno demais para
+julgar, diga e peça para o usuário olhar no link. UNKNOWN num check não é aprovação. A
+prévia do usuário é o link do artifact.
 
 ### Exportar (passo 3, só depois do OK)
 

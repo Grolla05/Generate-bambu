@@ -29,3 +29,7 @@ def test_linha_de_cores_do_comando_bate_com_o_exemplo():
     linha = re.search(r'--cores "([^"]+)"', TEXTO).group(1)
 
     assert sorted(ag.cores_do_texto(linha).values()) == sorted(_cores_do_exemplo())
+
+
+def test_exemplo_tem_chanfro_embaixo():
+    assert "chamfer(edges(base.bottom, base.sides)" in BLOCOS[0]
