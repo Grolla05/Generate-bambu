@@ -188,12 +188,13 @@ siga `referencias/blender-api.md` em vez de 1a a 1d:** script com parâmetros no
 topo, mesmo contrato de corpos, `validar()` e o `.blend` salvo na pasta de saída
 para o usuário abrir. Depois, 1e vale igual.
 
-**No 3D Builds, siga `referencias/3dbuilds.md` (e o que ela dispensa do guia) em vez de 1a a 1d:** uma `.part` por cor,
-alturas em `N * camada`, medidas principais como `param`, construir, olhar as vistas (os
-mesmos itens do 1d, com corte em peça oca), rodar `no_collisions` e `min_wall` e salvar no
-artifact. Os modelos de `modelos/` são do Fusion; lá, parta do exemplo da referência. A
-imprimibilidade do 1c roda no 3MF exportado para um arquivo temporário, com o `agrupar.py`
-e o `validar.py`: esse arquivo serve só para validar, apague depois. No 1e, dê o link do
+**No 3D Builds, siga `referencias/3dbuilds.md` (e o que ela dispensa do guia) em vez de 1a a
+1d:** uma `.part` por cor, alturas em `N * camada`, medidas principais como `param`,
+construir, olhar as vistas (os mesmos itens do 1d, com corte em peça oca), rodar
+`no_collisions` e `min_wall` e salvar no artifact. Chaveiro, placa com texto e porta-copo
+têm versão em `modelos/3dbuilds/`; nos outros, parta do exemplo da referência. A
+imprimibilidade do 1c roda no 3MF exportado para um arquivo temporário, com o `agrupar.py` e
+o `validar.py`: esse arquivo serve só para validar, apague depois. No 1e, dê o link do
 artifact.
 
 O resto deste passo é do Fusion: leia `referencias/fusion-api.md` antes do 1º script.

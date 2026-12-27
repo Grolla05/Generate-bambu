@@ -1,0 +1,20 @@
+partdown 3
+part "Disco" {
+  material "PLA"
+  color "#3f8e43"
+  made by print(multicolor: true, piece: "porta_copo", layer: 0.12 mm, walls: 3, infill: 20)
+  let camada = 0.12 mm
+  param diametro = 90 mm in 70..120 mm "Diâmetro"
+  param letra = 16 mm in 6..24 mm "Altura da letra"
+  // Disco que apoia na mesa
+  sketch plano on xy { contorno = circle(d: diametro) }
+  disco = extrude(plano, 30 * camada)
+  // Chanfro embaixo, contra o pé de elefante
+  chanfro = chamfer(edges(disco.bottom, disco.sides), 0.6 mm)
+  // Aresta de cima arredondada: aresta viva corta e lasca
+  topo = fillet(edges(disco.top, disco.sides), 0.6 mm)
+  // Rebaixo do texto: entra rente ao disco, sem água presa entre as letras
+  sketch plano_texto on disco.top { letras = text("Casa", height: letra, font: bold, at: [0, -letra / 2], align: center) }
+  rebaixo = cut(plano_texto, depth: 4 * camada)
+  frame origem = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

@@ -1,0 +1,16 @@
+partdown 3
+part "Moldura" {
+  material "PLA"
+  color "#000000"
+  made by print(multicolor: true, piece: "placa", layer: 0.12 mm, walls: 3, infill: 20)
+  let camada = 0.12 mm
+  use base = part("base.part")
+  param moldura = 3 mm in 2..6 mm "Largura da moldura"
+  param recuo = 2 mm in 1..4 mm "Distância até a beira"
+  // Moldura em relevo
+  sketch plano on xy(25 * camada) {
+    anel = rect(base.largura - 2 * recuo, base.altura - 2 * recuo, corner: 3 mm) - rect(base.largura - 2 * recuo - 2 * moldura, base.altura - 2 * recuo - 2 * moldura, corner: 1 mm)
+  }
+  relevo = extrude(plano, 7 * camada)
+  frame origem = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

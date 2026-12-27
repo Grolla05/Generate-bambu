@@ -1,5 +1,7 @@
 # Peças-base
 
+As daqui são do Fusion. As do 3D Builds estão em [`3dbuilds/`](3dbuilds/README.md).
+
 Pontos de partida já rodados no Fusion. Quando o pedido casa com uma destas
 peças, parta do arquivo em vez de escrever o script do zero: copie, mude **só o
 bloco de parâmetros** do topo e rode o arquivo inteiro com `fusion_mcp_execute`
