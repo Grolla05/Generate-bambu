@@ -1,8 +1,8 @@
 ---
 name: generate-bambu
-description: "Modela e prepara peças para impressão 3D multicor no Autodesk Fusion ou no Blender, com fatiamento no Bambu Studio. Use para criar, desenhar, projetar ou modelar placa, letreiro, chaveiro, lembrancinha, ímã, porta-copo, vaso, pote, caixa, suporte, engrenagem, bicho, boneco low-poly, litofania ou peça multicolor. Use for 3D print, 3D model, keychain, nameplate, sign, coaster, vase, box, bracket, gear, lithophane, multicolor, 3MF, Bambu Lab, AMS, Fusion. Não use para SVG ou desenho 2D que não vá para impressão 3D."
+description: "Modela e prepara peças para impressão 3D multicor no 3D Builds do claude.ai, no Autodesk Fusion ou no Blender, com fatiamento no Bambu Studio. Use para criar, desenhar, projetar ou modelar placa, letreiro, chaveiro, lembrancinha, ímã, porta-copo, vaso, pote, caixa, suporte, engrenagem, bicho, boneco low-poly, litofania ou peça multicolor. Use for 3D print, 3D model, keychain, nameplate, sign, coaster, vase, box, bracket, gear, lithophane, multicolor, 3MF, Bambu Lab, AMS, Fusion. Não use para SVG ou desenho 2D que não vá para impressão 3D."
 license: MIT
-compatibility: "Windows; Python 3.10+; Autodesk Fusion com servidor MCP local ativo ou Blender 5.1+; Bambu Studio testado na 02.08.03.66; Bambu Lab A1 com AMS Lite (A1 mini e P1S conferidas até o fatiamento). Controle de tela é opcional."
+compatibility: "Windows; Python 3.10+; 3D Builds do claude.ai (Node 22+), Autodesk Fusion com servidor MCP local ativo ou Blender 5.1+; Bambu Studio testado na 02.08.03.66; Bambu Lab A1 com AMS Lite (A1 mini e P1S conferidas até o fatiamento). Controle de tela é opcional."
 metadata:
   author: Felipe Grolla
   version: "3.4.1"
@@ -14,7 +14,7 @@ Uma sequência fixa de seis passos, do modelador à impressora. Não pule passo,
 não troque a ordem, e não substitua o que cada passo entrega.
 
 ```
-1. modelar no Fusion ou no Blender + validar + mostrar
+1. modelar no 3D Builds, no Fusion ou no Blender + validar + mostrar
 2. esperar o OK do usuário
 3. exportar o .3mf multicor, camada 0,12 mm
 4. fatiar por script
@@ -25,18 +25,21 @@ não troque a ordem, e não substitua o que cada passo entrega.
 **Seis regras que valem o fluxo inteiro:**
 
 - **Um modelador por peça, escolhido no passo 0.** Toda geometria nasce por
-  script: no Fusion via `fusion_mcp_execute`, ou no Blender. Medida exata é
-  sempre Fusion. Nunca gere SVG, OpenSCAD, CadQuery ou malha solta em Python como
-  substituto, e não troque de modelador em silêncio se o escolhido não responder.
+  script: nos arquivos Partdown do 3D Builds, no Fusion via `fusion_mcp_execute`, ou no
+  Blender. Medida exata é 3D Builds ou Fusion. Nunca gere SVG, OpenSCAD, CadQuery ou malha
+  solta em Python como substituto (a Partdown é o CAD do 3D Builds, não um substituto), e
+  não troque de modelador em silêncio se o escolhido não responder ou falhar no meio:
+  diga o que falhou e pergunte.
   Importar o SVG ou DXF que o **usuário entregou** (logo dele ou licenciado) não é
-  gerar: o arquivo vira sketch no Fusion e a peça nasce lá, por script (passo 0,
+  gerar: o arquivo vira sketch no modelador e a peça nasce lá, por script (passo 0,
   item 1). Você nunca escreve, desenha nem redesenha o SVG.
 - **A saída é `.3mf`, e só.** Nunca ZIP, nunca STL, nunca OBJ. São dois
   arquivos: o `.3mf` da peça, com um objeto por slot do AMS, e o fatiado que
   sai dele em `_fatiados/`.
 - **A prévia é a peça aberta no modelador.** O usuário gira a peça lá, na tela
-  dele. Seus screenshots servem para **você** conferir o que construiu antes
-  de mostrar — não são a prévia, e nunca substituem o arquivo aberto.
+  dele; no 3D Builds, no link do artifact. Seus screenshots e imagens servem para **você**
+  conferir o que construiu antes de mostrar — não são a prévia, e nunca substituem o
+  arquivo aberto.
 - **Nada de "de memória".** Se for falar do que está na tela do modelador ou do
   Bambu Studio, capture a tela e leia. Se não conseguir, diga isso e peça o
   dado ao usuário. Nunca presuma.
@@ -50,6 +53,7 @@ Arquivos desta skill (leia sob demanda):
 
 | Arquivo | Quando |
 |---|---|
+| `referencias/3dbuilds.md` | peça no 3D Builds — contrato de cores, exemplo, conferência e exportação |
 | `referencias/fusion-api.md` | peça no Fusion — receitas testadas de script, validação, cor, exportação |
 | `modelos/` | peça no Fusion que casa com chaveiro, porta-copo, placa com texto, vaso, caixa com tampa, engrenagem, suporte de celular, tag de mala, organizador de gaveta, porta-cartão, plaquinha de mesa ou logo do próprio usuário (SVG/DXF) em relevo — ponto de partida (o README diz quais ainda não rodaram no Fusion) |
 | `helpers/fusion_kit.py` | peça no Fusion — funções comuns dos modelos (cor, texto, arestas) e a câmera do 1d (zoom, corte); o modelo importa |
@@ -57,7 +61,7 @@ Arquivos desta skill (leia sob demanda):
 | `helpers/blender_3mf.py` | peça no Blender — importe no script |
 | `scripts/detectar_modeladores.py` | passo 0 — qual modelador usar |
 | `scripts/validar.py` | passo 1c — parede fina, corpo flutuando, balanço, base pequena |
-| `scripts/agrupar.py` | passo 3 — um objeto por slot, a partir do bruto do Fusion |
+| `scripts/agrupar.py` | passo 3 — um objeto por slot, a partir do bruto do Fusion ou do 3D Builds |
 | `helpers/agrupar_3mf.py` | passo 3 sem terminal — o Fusion importa este arquivo |
 | `scripts/diagnostico.py` | passo 0 — o que está pronto nesta máquina |
 | `scripts/fatiar.py` | passo 4 — fatia sem clique e devolve tempo e gramas |
@@ -98,13 +102,14 @@ venda a linha é mais firme.
 Litofania de foto vale o mesmo: só com imagem do próprio usuário ou licenciada.
 Pergunte de onde vem a foto; sendo dele, sai no Blender (`referencias/blender-api.md`).
 
-**Logo ou desenho em arquivo (SVG, DXF) do usuário** passa pela mesma triagem antes de
-abrir o arquivo: pergunte de quem é. Logo dele (da loja, da marca dele) ou licenciado
-para esse uso: importe como sketch com `modelos/logo_relevo.py` (`kit.importar_desenho`)
-e siga o fluxo normal. Marca, time, personagem ou logo de outra empresa: é design de
-terceiro, e ter o arquivo pronto não muda a autoria; não importe e ofereça as saídas
-do caso A. Só arquivo que o usuário entregou: você não gera, não baixa e não vetoriza o
-desenho por ele.
+**Logo ou desenho em arquivo (SVG, DXF) do usuário** passa pela mesma triagem antes de abrir
+o arquivo: pergunte de quem é. Logo dele (da loja, da marca dele) ou licenciado para esse
+uso: importe como sketch e siga o fluxo normal. No Fusion, com `modelos/logo_relevo.py`
+(`kit.importar_desenho`); no 3D Builds, com o `import()` da Partdown, que esta skill ainda
+não testou: confira a vista antes de mostrar. Marca, time, personagem ou logo de outra
+empresa: é design de terceiro, e ter o arquivo pronto não muda a autoria; não importe e
+ofereça as saídas do caso A. Só arquivo que o usuário entregou: você não gera, não baixa e
+não vetoriza o desenho por ele.
 
 **2. O pedido é geometria construída?** Placa, letreiro, chaveiro,
 lembrancinha, ímã, porta-copo, quadro em relevo, engrenagem, vaso, pote,
@@ -130,18 +135,25 @@ filamento sugerido e passe o aviso adiante, com o nome e o ΔE.
 P1S, 175 mm na A1 mini. Peça maior: diga na primeira resposta e proponha dividir ou
 reduzir.
 
-**5. Qual modelador?** Rode `python scripts/detectar_modeladores.py --tipo
-preciso|organico|qualquer`. Preciso é medida exata, rosca, encaixe ou texto;
-orgânico é o estilizado do item 2; qualquer é o que serve nos dois. Siga
+**5. Qual modelador?** Primeiro veja as suas ferramentas: se você consegue criar um
+artifact do tipo **3D Builds** (a lista de tipos de artifact mostra), passe `--builds-3d`.
+É a capacidade que conta, não o nome do agente: sem ela, rode sem a flag.
+
+Rode `python scripts/detectar_modeladores.py --tipo
+preciso|organico|qualquer|litofania [--builds-3d]`. Preciso é medida exata, rosca, encaixe
+ou texto; orgânico é o estilizado do item 2; qualquer é o que serve em todos; litofania é
+a de foto, sempre no Blender. Siga
 `escolha.modelador` e diga em uma linha qual foi e por quê. Se `perguntar` vier
 `true`, pergunte uma vez e grave em `modelador.preferido`. Sem modelador e sem
 pergunta, passe o `motivo` e pare.
 
-**6. O modelador responde?** No Fusion, rode `python scripts/diagnostico.py`. Se
-`fusion.estado` for `respondendo`, siga. Nos outros casos, passe a `instrucao`
-que ele devolve. Não siga sem ele. No Blender, veja `referencias/blender-api.md`:
-com MCP, `get_objects_summary` prova a conexão; sem MCP, o script roda por
-terminal.
+**6. O modelador responde?** No 3D Builds, precisa de Node 22+ e de criar o artifact e
+baixar o kernel como o guia do tipo manda (`referencias/3dbuilds.md`); se algum falhar, diga
+o quê e pergunte se pode usar outro modelador. No Fusion, rode `python
+scripts/diagnostico.py`. Se `fusion.estado` for `respondendo`, siga. Nos outros casos, passe
+a `instrucao` que ele devolve. Não siga sem ele. No Blender, veja
+`referencias/blender-api.md`: com MCP, `get_objects_summary` prova a conexão; sem MCP, o
+script roda por terminal.
 
 Sem terminal, teste o Fusion com `fusion_mcp_read`, `{queryType: "document", operation:
 "open"}`. Se der erro, peça para o usuário abrir o Fusion e ligar Preferences →
@@ -174,8 +186,17 @@ comandam o AMS).
 O passo mais longo, e o único que o usuário vê antes de decidir. **No Blender,
 siga `referencias/blender-api.md` em vez de 1a a 1d:** script com parâmetros no
 topo, mesmo contrato de corpos, `validar()` e o `.blend` salvo na pasta de saída
-para o usuário abrir. Depois, 1e vale igual. O resto deste passo é do Fusion: leia
-`referencias/fusion-api.md` antes do primeiro script.
+para o usuário abrir. Depois, 1e vale igual.
+
+**No 3D Builds, siga `referencias/3dbuilds.md` em vez de 1a a 1d:** uma `.part` por cor,
+alturas em `N * camada`, medidas principais como `param`, construir, olhar as vistas (os
+mesmos itens do 1d, com corte em peça oca), rodar `no_collisions` e `min_wall` e salvar no
+artifact. Os modelos de `modelos/` são do Fusion; lá, parta do exemplo da referência. A
+imprimibilidade do 1c roda no 3MF exportado para um arquivo temporário, com o `agrupar.py`
+e o `validar.py`: esse arquivo serve só para validar, apague depois. No 1e, dê o link do
+artifact.
+
+O resto deste passo é do Fusion: leia `referencias/fusion-api.md` antes do 1º script.
 
 **1a. Documento novo.** Um documento por peça: design **paramétrico**,
 unidade de exibição **mm**. Crie os *User Parameters* antes da geometria:
@@ -288,6 +309,10 @@ desfaz o último script. Sempre no **mesmo documento**: valide de novo (1c),
 confira (1d) e salve como nova versão (`save`), para o histórico ficar numa
 peça só. Quantas voltas forem necessárias.
 
+**No 3D Builds,** o usuário também edita e comenta na página. Antes de ajustar, e de novo
+antes do passo 3, leia o artifact: se ele mudou depois do OK, mostre o que mudou e peça o
+OK outra vez.
+
 **Se o usuário mandar pular a revisão:** pule, é a peça dele. Mas valide e
 diga as dimensões numa linha — custa segundos.
 
@@ -296,6 +321,10 @@ diga as dimensões numa linha — custa segundos.
 ## Passo 3 — Exportar o .3mf
 
 Só agora, e só com o OK na mão.
+
+**No 3D Builds:** `cad <root>/project --3mf <pasta_saida>/.<nome-da-peca>.bruto.3mf`, e
+o `agrupar.py` abaixo com `--cores "<linha de filamentos que o comando imprimiu>"`
+(`referencias/3dbuilds.md`). Mais cores que slots: uma exportação por placa.
 
 **No Blender:** `b.exportar(...)`, de `referencias/blender-api.md`. **No Fusion:**
 um script exporta o componente raiz em 3MF com `MeshRefinementHigh` para
@@ -316,7 +345,7 @@ em cada slot, `avisos` vazio, nenhum item de `imprimibilidade` com nível `erro`
 (os avisos já foram mostrados no 1e), e o volume de cada slot batendo com a soma dos
 volumes dos corpos na validação (diferença acima de 1 % é sinal de corpo
 perdido). Se o agrupamento recusar (corpo sem `slotN_`, slot fora do limite, duas
-cores num slot, unidade errada), corrija no Fusion e exporte de novo.
+cores num slot, unidade errada), corrija no modelador e exporte de novo.
 
 Um arquivo. Nada de ZIP, nada de pasta com várias peças soltas, nada de STL.
 
@@ -327,6 +356,8 @@ Um arquivo. Nada de ZIP, nada de pasta com várias peças soltas, nada de STL.
 ```
 python scripts/fatiar.py "<pasta_saida>/<nome-da-peca>.3mf" --abrir --modelador fusion --documento "<nome no modelador>"
 ```
+
+`--modelador` é o que foi usado: `3dbuilds`, `fusion` ou `blender`.
 
 Boas práticas: `--intencao` com a resposta do passo 2. A geometria liga sozinha brim
 (base pequena), aceleração menor (peça esbelta) e suporte (balanço acima de 60°); o
@@ -454,10 +485,10 @@ Receitas de cada uma em `referencias/fusion-api.md`.
 
 ## Calibração — uma vez, antes de confiar nas medidas
 
-A placa de calibração está descrita no fim de `fusion-api.md`: modele no
-Fusion e siga a sequência normal (~12 g, ~40 min). O desvio sistemático que
-sobrar nos furos é a **folga de processo** da máquina: grave no parâmetro
-`folga` das peças seguintes.
+A placa de calibração está descrita no fim de `fusion-api.md`: modele no Fusion (ou no
+modelador em uso, com as mesmas medidas) e siga a sequência normal (~12 g, ~40 min). O
+desvio sistemático que sobrar nos furos é a **folga de processo** da máquina: grave no
+parâmetro `folga` das peças seguintes.
 
 ---
 

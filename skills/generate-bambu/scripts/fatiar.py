@@ -499,7 +499,7 @@ def main(argv=None):
     parser.add_argument("--ams", action="store_true",
                         help="põe cada slot na bandeja de cor mais parecida (ams.json)")
     parser.add_argument("--abrir", action="store_true", help="mostra o fatiado no Bambu Studio")
-    parser.add_argument("--modelador", help="fusion ou blender, para o registro")
+    parser.add_argument("--modelador", help="3dbuilds, fusion ou blender, para o registro")
     parser.add_argument("--documento", help="nome do documento no modelador, para o registro")
     parser.add_argument("--id", dest="id_peca",
                         help="força o id no registro (ex. A07)")
