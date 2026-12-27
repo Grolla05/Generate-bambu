@@ -4,7 +4,7 @@
 
 [🇺🇸 English](README.md) · **🇧🇷 Português**
 
-**Peça uma peça. Seu agente modela no Fusion ou no Blender, valida, exporta o `.3mf` multicor, fatia e deixa pronto no Bambu Studio.**
+**Peça uma peça. Seu agente modela no 3D Builds, no Fusion ou no Blender, valida, exporta o `.3mf` multicor, fatia e deixa pronto no Bambu Studio.**
 
 *Uma skill para Claude, Codex, Gemini CLI e Antigravity que leva uma ideia da conversa até a mesa da impressora, com você aprovando cada passo importante.*
 
@@ -42,7 +42,9 @@ Este projeto nasceu de um problema simples: **comprei uma impressora 3D sem sabe
 A solução foi transformar o processo em uma **skill**: uma sequência fixa de seis passos que vai do pedido em linguagem natural até o projeto fatiado no Bambu Studio. O agente cuida da parte repetitiva e técnica. As decisões que importam continuam sendo suas: **você aprova a forma antes de exportar e confirma antes de imprimir**.
 
 > [!NOTE]
-> **Geometria construída** (placas, letreiros, chaveiros, ímãs, vasos, caixas, suportes, engrenagens, peças com rosca ou encaixe) vai para o Fusion. **Forma orgânica estilizada** (bichos e bonecos low-poly) vai para o Blender. Realismo fica fora do método (veja [Limitações](#%EF%B8%8F-limitações)).
+> **Novidade na 4.0.0:** num agente com o **3D Builds** do claude.ai, a peça é modelada lá, sem abrir Fusion nem Blender, e a prévia é um link. Sem o 3D Builds, vale o de sempre. Para continuar no Fusion ou no Blender, grave `modelador.preferido`.
+>
+> **Geometria construída** (placas, letreiros, chaveiros, ímãs, vasos, caixas, suportes, engrenagens, peças com rosca ou encaixe) vai para o 3D Builds ou o Fusion. **Forma orgânica estilizada** (bichos e bonecos low-poly) vai para o 3D Builds ou o Blender; litofania, sempre para o Blender. Realismo fica fora do método (veja [Limitações](#%EF%B8%8F-limitações)).
 
 ---
 
@@ -50,7 +52,7 @@ A solução foi transformar o processo em uma **skill**: uma sequência fixa de 
 
 ```mermaid
 flowchart LR
-    A["💬 Você pede a peça"] --> B["🧩 1. Modela no Fusion ou no Blender"]
+    A["💬 Você pede a peça"] --> B["🧩 1. Modela no 3D Builds, Fusion ou Blender"]
     B --> C["✅ Valida e mostra"]
     C --> D{"👤 2. Você aprova?"}
     D -- "pede ajuste" --> B
@@ -72,6 +74,8 @@ flowchart LR
 
 ### ✅ O que a validação garante (passo 1)
 
+A lista é a da validação no Fusion. No 3D Builds valem a sobreposição e a parede mínima do kernel, mais o `validar.py` no 3MF.
+
 - Todo corpo é sólido e tem o prefixo `slotN_`
 - Alturas em **múltiplos da camada** (0,12 mm)
 - Peça inteira dentro de **250 × 250 × 250 mm** (Bambu Lab A1)
@@ -86,7 +90,7 @@ Depois da validação, o agente confere a peça com os olhos: vistas de cima, de
 
 ### 🧱 Peças-base
 
-Para os pedidos mais comuns o agente não começa do zero: [`modelos/`](skills/generate-bambu/modelos/) tem **16 peças-base**, todas rodadas e validadas no Fusion. Ele muda só o bloco de parâmetros do topo e roda o arquivo.
+Para os pedidos mais comuns o agente não começa do zero: [`modelos/`](skills/generate-bambu/modelos/) tem **16 peças-base**, todas rodadas e validadas no Fusion. Ele muda só o bloco de parâmetros do topo e roda o arquivo. Chaveiro, placa com texto e porta-copo também têm versão para o 3D Builds, em [`modelos/3dbuilds/`](skills/generate-bambu/modelos/3dbuilds/).
 
 | Grupo | Peças |
 |---|---|
@@ -120,7 +124,8 @@ O código comum fica em [`helpers/fusion_kit.py`](skills/generate-bambu/helpers/
 | Requisito | Detalhe |
 |---|---|
 | 🤖 **Agente** | Claude, Codex, Gemini CLI ou Antigravity |
-| 🧩 **Autodesk Fusion** | Para peça de medida exata. Instalado, com o **servidor MCP local** ativo em Preferences → General → API → Fusion MCP Server (*Apply* e depois *OK*) |
+| 🧊 **3D Builds** | No Claude com artifacts: o tipo 3D Builds e **Node 22+**. Dispensa Fusion e Blender |
+| 🧩 **Autodesk Fusion** | Sem 3D Builds, para peça de medida exata. Instalado, com o **servidor MCP local** ativo em Preferences → General → API → Fusion MCP Server (*Apply* e depois *OK*) |
 | 🐒 **Blender** | Opcional, para forma orgânica estilizada. 5.1 ou mais novo; roda por terminal, com MCP opcional |
 | 🖨️ **Impressora** | Bambu Lab **A1** com **AMS Lite** (até 4 cores) |
 | 🖥️ **Bambu Studio** | Instalado (testado na 02.08.03.66) |
@@ -254,7 +259,7 @@ No Antigravity, atualize o clone e rode `agy plugin install` de novo. Com o inst
 
 ## 🕹️ Como usar
 
-Com a skill instalada e o Fusion aberto, basta pedir. Ela é acionada sozinha em qualquer pedido de criar, desenhar ou modelar uma peça para impressão 3D, em português ou inglês.
+Com a skill instalada (e, sem o 3D Builds, o Fusion aberto), basta pedir. Ela é acionada sozinha em qualquer pedido de criar, desenhar ou modelar uma peça para impressão 3D, em português ou inglês.
 
 ### Exemplos de pedidos
 
@@ -278,7 +283,7 @@ Cria uma lembrancinha de 70 x 50 mm com a data "12/10" e uma moldura em dourado.
 ### O que esperar na conversa
 
 1. O agente confirma o que vai modelar e quantas cores a peça tem.
-2. A peça aparece **aberta no Fusion**, com as dimensões finais, a lista de slots (cor, altura, camadas) e os ajustes de camada que foram feitos.
+2. A peça aparece **aberta no Fusion**, ou como link do 3D Builds, com as dimensões finais, a lista de slots (cor, altura, camadas) e os ajustes de camada que foram feitos.
 3. Ele pergunta se está aprovado. Você pede ajustes quantas vezes quiser.
 4. Com o OK, exporta, fatia e mostra **tempo e gramas**. Quem manda imprimir é você, no Bambu Studio.
 5. Ele **não imprime**: diz que o projeto está pronto no Bambu Studio e espera você clicar em *Print plate*.
@@ -289,6 +294,7 @@ Cria uma lembrancinha de 70 x 50 mm com a data "12/10" e uma moldura em dourado.
 
 | Decisão | Por quê |
 |---|---|
+| 🧊 **3D Builds quando o agente o tem** | Não precisa abrir programa de CAD. O que conta é a capacidade, não o nome do agente, e a skill não troca de modelador em silêncio. |
 | 🧩 **Fusion para medida exata, Blender para forma orgânica** | Nada de SVG gerado pelo agente, malha gerada em código ou OpenSCAD. A peça precisa ser editável de verdade: mudar uma medida é editar um parâmetro, não refazer o desenho. O Blender entra só para bicho e boneco estilizados. |
 | 🖼️ **Seu logo pode entrar, o agente não desenha um** | Um SVG ou DXF **fornecido por você** (logo próprio ou licenciado) vira sketch no Fusion e segue o mesmo fluxo. O agente nunca gera SVG no lugar de modelar. |
 | 🧰 **Um kit comum para todas as peças** | Texto, chanfro, acabamento e cor ficam em `fusion_kit.py`. Uma correção vale para as 16 peças de uma vez, sem divergir. |
@@ -399,6 +405,7 @@ As cores dos modelos saem do catálogo de filamentos `~/.generate-bambu/cores.js
 
 ## ⚠️ Limitações
 
+- **No 3D Builds, a peça sobe para o claude.ai** (artifact privado), inclusive logo ou desenho seu. O texto não encolhe sozinho, import de SVG/DXF e claude.ai no navegador não foram testados, e nenhuma peça dele foi impressa ainda.
 - **Geometria construída no Fusion, forma estilizada no Blender.** O Fusion faz booleana, fillet, chamfer, shell, rosca e texto; o Blender cobre bicho e boneco low-poly ou liso. Rosto, corpo e animal realista não cabem no método.
 - **Até 4 cores**, pelos 4 slots do AMS Lite. Acima de 2 cores, o custo de purga de filamento sobe.
 - **Volume de 250 × 250 × 250 mm**, o limite da Bambu Lab A1.
@@ -443,6 +450,8 @@ pytest
 - [x] Validação de apoio, traço, contraste e troca de cor antes de exportar
 - [x] Lote com várias cópias, material por slot, mapa do AMS e outros fatiadores (OrcaSlicer, PrusaSlicer, Cura)
 - [x] Importar logo próprio (SVG ou DXF)
+- [x] Modelar no 3D Builds do claude.ai (4.0.0)
+- [ ] Portar as outras 13 peças-base para o 3D Builds
 - [ ] Imprimir cada peça-base e registrar o resultado
 - [x] Avaliações que comparam como cada agente respeita as paradas obrigatórias ([`evals/`](evals/))
 - [x] Versão em inglês da documentação ([README.md](README.md))
