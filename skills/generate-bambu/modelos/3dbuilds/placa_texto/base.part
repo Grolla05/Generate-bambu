@@ -1,0 +1,17 @@
+partdown 3
+part "Placa" {
+  material "PLA"
+  color "#ffffff"
+  made by print(multicolor: true, piece: "placa", layer: 0.12 mm, walls: 3, infill: 20)
+  let camada = 0.12 mm
+  param largura = 150 mm in 80..220 mm "Largura"
+  param altura = 50 mm in 30..100 mm "Altura"
+  // Placa de cantos arredondados
+  sketch plano on xy { contorno = rect(largura, altura, corner: 5 mm) }
+  placa = extrude(plano, 25 * camada)
+  // Chanfro embaixo, contra o pé de elefante
+  chanfro = chamfer(edges(placa.bottom, placa.sides), 0.5 mm)
+  // Aresta de cima arredondada: aresta viva corta e lasca
+  topo = fillet(edges(placa.top, placa.sides), 0.8 mm)
+  frame origem = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

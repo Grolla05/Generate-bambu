@@ -1,0 +1,14 @@
+partdown 3
+part "Texto" {
+  material "PLA"
+  color "#000000"
+  made by print(multicolor: true, piece: "placa", layer: 0.12 mm, walls: 3, infill: 20)
+  let camada = 0.12 mm
+  param letra = 15 mm in 6..40 mm "Altura da letra"
+  // Texto em relevo no centro; segunda linha é outro text() no mesmo sketch
+  sketch plano on xy(25 * camada) {
+    linha = text("Bem-vindo", height: letra, font: bold, at: [0, -letra / 2], align: center)
+  }
+  relevo = extrude(plano, 7 * camada)
+  frame origem = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

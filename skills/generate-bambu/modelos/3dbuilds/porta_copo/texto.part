@@ -1,0 +1,12 @@
+partdown 3
+part "Texto" {
+  material "PLA"
+  color "#fec600"
+  made by print(multicolor: true, piece: "porta_copo", layer: 0.12 mm, walls: 3, infill: 20)
+  let camada = 0.12 mm
+  use base = part("base.part")
+  // Preenche o rebaixo do disco: o mesmo texto e a mesma altura de letra de base.part
+  sketch plano on xy(26 * camada) { letras = text("Casa", height: base.letra, font: bold, at: [0, -base.letra / 2], align: center) }
+  fundo = extrude(plano, 4 * camada)
+  frame origem = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

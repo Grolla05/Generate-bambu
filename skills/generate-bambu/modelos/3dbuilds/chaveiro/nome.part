@@ -1,0 +1,15 @@
+partdown 3
+part "Nome" {
+  material "PLA"
+  color "#ffffff"
+  made by print(multicolor: true, piece: "chaveiro", layer: 0.12 mm, walls: 3, infill: 20)
+  let camada = 0.12 mm
+  use base = part("base.part")
+  param letra = 10 mm in 6..15 mm "Altura da letra"
+  // Nome em relevo, centrado no espaço à direita do furo
+  sketch plano on xy(25 * camada) {
+    letras = text("Felipe", height: letra, font: bold, at: [(base.furo + base.margem) / 2, -0.38 * letra], align: center)
+  }
+  relevo = extrude(plano, 7 * camada)
+  frame origem = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

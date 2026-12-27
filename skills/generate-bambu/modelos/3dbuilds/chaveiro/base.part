@@ -1,0 +1,21 @@
+partdown 3
+part "Placa" {
+  material "PLA"
+  color "#0a2989"
+  made by print(multicolor: true, piece: "chaveiro", layer: 0.12 mm, walls: 3, infill: 20)
+  let camada = 0.12 mm
+  param largura = 60 mm in 40..90 mm "Largura"
+  param altura = 30 mm in 20..45 mm "Altura"
+  param furo = 5 mm in 3..6 mm "Furo da argola"
+  param margem = 3 mm in 2..5 mm "Borda livre"
+  // Placa de cantos arredondados com o furo da argola à esquerda
+  sketch plano on xy {
+    contorno = rect(largura, altura, corner: 4 mm) - circle(d: furo, center: [-largura / 2 + margem + furo / 2, 0])
+  }
+  placa = extrude(plano, 25 * camada)
+  // Chanfro embaixo, contra o pé de elefante
+  chanfro = chamfer(edges(placa.bottom, placa.sides), 0.5 mm)
+  // Aresta de cima arredondada: aresta viva corta e lasca
+  topo = fillet(edges(placa.top, placa.sides), 0.8 mm)
+  frame origem = place(origin: [0, 0, 0], z: [0, 0, 1])
+}

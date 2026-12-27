@@ -1,0 +1,16 @@
+partdown 3
+part "Borda" {
+  material "PLA"
+  color "#fec600"
+  made by print(multicolor: true, piece: "porta_copo", layer: 0.12 mm, walls: 3, infill: 20)
+  let camada = 0.12 mm
+  use base = part("base.part")
+  param borda = 3 mm in 2..6 mm "Largura do anel"
+  param recuo = 1 mm in 1..3 mm "Distância até a beira"
+  // Anel onde o copo apoia
+  sketch plano on xy(30 * camada) {
+    anel = circle(d: base.diametro - 2 * recuo) - circle(d: base.diametro - 2 * recuo - 2 * borda)
+  }
+  relevo = extrude(plano, 12 * camada)
+  frame origem = place(origin: [0, 0, 0], z: [0, 0, 1])
+}
