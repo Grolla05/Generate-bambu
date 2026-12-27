@@ -18,6 +18,7 @@ servidor, mas o final do nome é o mesmo.
 
 | Capacidade | Claude | Codex | Gemini CLI e Antigravity |
 |---|---|---|---|
+| modelar no 3D Builds | artifact do tipo 3D Builds, se o agente conseguir criar (`referencias/3dbuilds.md`) | não há | não há |
 | rodar script | terminal | terminal | terminal |
 | abrir programa | computer use: `open_application` | plugin Computer Use ou Windows-MCP: `App` | Windows-MCP: `App` |
 | esperar | `wait` | plugin Computer Use ou Windows-MCP: `Wait` | Windows-MCP: `Wait` |
