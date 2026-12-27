@@ -17,6 +17,11 @@ Studio só reconhece a segunda forma em 3MF que não foi feito por ele.
 Duas metades: ler_slots_fusion() entende o arquivo do Fusion e montar_3mf()
 grava um 3MF a partir de slots, venha a malha de onde vier.
 
+3D Builds (claude.ai): o 3MF dele não tem nome slotN_ nem appearance. O slot é o
+extrusor de cada peça, em Metadata/model_settings.config, e a cor vem de fora
+(a linha "in these filaments: 1 is #ffffff, ..." do exportador). Quem lê é
+ler_slots_3dbuilds(); agrupar_por_slot() escolhe o leitor pelo conteúdo.
+
 Imprimibilidade: imprimibilidade() procura o que o slicer não avisa (parede fina,
 corpo flutuando, balanço, base pequena, detalhe menor que a camada, slot minúsculo).
 Só avisa: o relatório traz a lista em "imprimibilidade", separada de "avisos".
@@ -254,6 +259,108 @@ def ler_slots_fusion(entrada, agrupado=False, max_slots=MAX_SLOTS):
         slots.append({"slot": s, "cor": cor, "verts": g["verts"], "tris": g["tris"],
                       "corpos": g["corpos"], "malhas": g["malhas"]})
     return slots, avisos
+
+
+def cores_do_texto(texto):
+    """Extrusor -> cor, de "1=#ffffff,2=#0a2989" ou da linha do exportador do 3D Builds."""
+    pares = re.findall(r"\b(\d+)\s*(?:=|is)\s*(#[0-9a-fA-F]{6})\b", texto)
+    cores = {int(n): cor.upper() for n, cor in pares}
+    if not cores or len(cores) != len(set(pares)):
+        raise ValueError(f"cores ilegíveis ou repetidas em {texto!r}: use 1=#rrggbb,2=#rrggbb")
+    return cores
+
+
+def eh_3dbuilds(entrada):
+    """O 3D Builds grava a configuração do Bambu e a do Prusa no mesmo arquivo."""
+    with zipfile.ZipFile(entrada) as z:
+        return {"Metadata/model_settings.config",
+                "Metadata/Slic3r_PE_model.config"} <= set(z.namelist())
+
+
+def ler_slots_3dbuilds(entrada, cores=None, max_slots=MAX_SLOTS):
+    """Lê o 3MF do 3D Builds e agrupa as malhas pelo extrusor de cada peça.
+
+    cores: dict extrusor -> "#RRGGBB" (ver cores_do_texto). Sem ele, vale a cor do
+    próprio arquivo, que só existe na peça de uma cor. Devolve (slots, avisos),
+    como ler_slots_fusion(). Levanta ValueError com unidade diferente de mm, extrusor
+    fora de 1 a max_slots, slot sem cor ou com duas cores.
+    """
+    with zipfile.ZipFile(entrada) as z:
+        bruto = z.read("3D/3dmodel.model")
+        ajustes = z.read("Metadata/model_settings.config")
+    _recusar_dtd(bruto)
+    _recusar_dtd(ajustes)
+    raiz = ET.fromstring(bruto)
+    unidade = raiz.get("unit", "millimeter")
+    if unidade != "millimeter":
+        raise ValueError(f"unidade {unidade!r}: o fluxo exige millimeter")
+
+    # Sem extrusor declarado (arquivo de uma cor), a peça usa o 1.
+    extrusor = {}
+    for objeto in ET.fromstring(ajustes).iter("object"):
+        for parte in objeto.findall("part"):
+            meta = (parte.find("metadata[@key='extruder']"),
+                    objeto.find("metadata[@key='extruder']"))
+            valor = next((m.get("value") for m in meta if m is not None), "1")
+            extrusor[parte.get("id")] = int(valor)
+
+    do_arquivo = _tabela_de_cores(raiz)
+    objetos = {obj.get("id"): obj for obj in raiz.iter(f"{{{NS_CORE}}}object")}
+    grupos = {}
+
+    def resolver(oid, m, pilha):
+        if oid in pilha:
+            raise ValueError(f"ciclo de componentes no objeto {oid}")
+        obj = objetos.get(oid)
+        if obj is None:
+            raise ValueError(f"objeto {oid} referenciado e inexistente")
+        malha = obj.find(f"{{{NS_CORE}}}mesh")
+        if malha is None:
+            for c in obj.iter(f"{{{NS_CORE}}}component"):
+                resolver(c.get("objectid"),
+                         _compor(_matriz(c.get("transform")), m), pilha | {oid})
+            return
+        nome = obj.get("name") or f"objeto{oid}"
+        n = extrusor.get(oid, 1)
+        if not 1 <= n <= max_slots:
+            raise ValueError(f"{nome}: extrusor {n} fora de 1 a {max_slots} — a impressora tem "
+                             f"{max_slots} slots; exporte menos cores por placa")
+        lista = do_arquivo.get(obj.get("pid"), [])
+        idx = int(obj.get("pindex") or 0)
+        cor = cores.get(n) if cores else (lista[idx] if idx < len(lista) else None)
+        if not cor:
+            raise ValueError(f"{nome}: sem cor para o extrusor {n} — passe --cores com a linha "
+                             "de filamentos que o exportador do 3D Builds imprimiu")
+        vs = [_aplicar(m, (float(v.get("x")), float(v.get("y")), float(v.get("z"))))
+              for v in malha.iter(f"{{{NS_CORE}}}vertex")]
+        ts = [(int(t.get("v1")), int(t.get("v2")), int(t.get("v3")))
+              for t in malha.iter(f"{{{NS_CORE}}}triangle")]
+        if any(not 0 <= v < len(vs) for t in ts for v in t):
+            raise ValueError(f"{nome}: triângulo com vértice fora da malha")
+        g = grupos.setdefault(n, {"verts": [], "tris": [], "cores": set(),
+                                  "corpos": [], "malhas": []})
+        off = len(g["verts"])
+        g["verts"].extend(vs)
+        g["tris"].extend((a + off, b + off, c + off) for a, b, c in ts)
+        # #RRGGBB e #RRGGBBFF são a mesma cor
+        g["cores"].add((cor.upper() + "FF")[:9])
+        g["corpos"].append(nome)
+        g["malhas"].append((nome, vs, ts))
+
+    for item in raiz.iter(f"{{{NS_CORE}}}item"):
+        resolver(item.get("objectid"), _matriz(item.get("transform")), frozenset())
+    if not grupos:
+        raise ValueError("nenhum objeto com malha no arquivo")
+
+    slots = []
+    for n in sorted(grupos):
+        g = grupos[n]
+        if len(g["cores"]) > 1:
+            raise ValueError(f"slot{n}: peças com cores diferentes {sorted(g['cores'])}"
+                             " — um slot é um filamento")
+        slots.append({"slot": f"slot{n}", "cor": g["cores"].pop(), "verts": g["verts"],
+                      "tris": g["tris"], "corpos": g["corpos"], "malhas": g["malhas"]})
+    return slots, []
 
 
 def montar_3mf(slots, saida, aplicacao=APLICACAO, avisos=(), max_slots=MAX_SLOTS):
@@ -709,12 +816,20 @@ def bandas_de_cor(slots, camada=CAMADA_MM):
     }
 
 
-def agrupar_por_slot(entrada, saida=None, aplicacao=APLICACAO, max_slots=MAX_SLOTS):
-    """Lê o 3MF do Fusion e reescreve com um objeto por slotN.
+def agrupar_por_slot(entrada, saida=None, aplicacao=APLICACAO, max_slots=MAX_SLOTS,
+                     cores=None):
+    """Lê o 3MF do modelador e reescreve com um objeto por slotN.
 
-    entrada: .3mf exportado pelo Fusion. saida: caminho final (padrão: o mesmo).
+    entrada: .3mf do Fusion, do Blender ou do 3D Builds. saida: caminho final (padrão: o
+    mesmo). cores: extrusor -> "#RRGGBB", só para o 3D Builds (ver ler_slots_3dbuilds).
     Devolve o relatório de montar_3mf(). Levanta ValueError nos casos de
-    ler_slots_fusion() e com mais de max_slots slots.
+    ler_slots_fusion() ou ler_slots_3dbuilds() e com mais de max_slots slots.
     """
-    slots, avisos = ler_slots_fusion(entrada, max_slots=max_slots)
+    if eh_3dbuilds(entrada):
+        slots, avisos = ler_slots_3dbuilds(entrada, cores, max_slots)
+    elif cores:
+        raise ValueError("--cores só vale para o 3MF do 3D Builds; nos outros a cor "
+                         "vem da appearance do corpo")
+    else:
+        slots, avisos = ler_slots_fusion(entrada, max_slots=max_slots)
     return montar_3mf(slots, saida or entrada, aplicacao, avisos, max_slots)
