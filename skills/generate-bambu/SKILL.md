@@ -1,6 +1,6 @@
 ---
 name: generate-bambu
-description: "Modela e prepara peças para impressão 3D multicor no 3D Builds do claude.ai, no Autodesk Fusion ou no Blender, com fatiamento no Bambu Studio. Use para criar, desenhar, projetar ou modelar placa, letreiro, chaveiro, lembrancinha, ímã, porta-copo, vaso, pote, caixa, suporte, engrenagem, bicho, boneco low-poly, litofania ou peça multicolor. Use for 3D print, 3D model, keychain, nameplate, sign, coaster, vase, box, bracket, gear, lithophane, multicolor, 3MF, Bambu Lab, AMS, Fusion. Não use para SVG ou desenho 2D que não vá para impressão 3D."
+description: "Modela e prepara peças para impressão 3D multicor, com fatiamento no Bambu Studio. Antes de modelar, procure o 3D Builds do claude.ai e use-o se existir; Autodesk Fusion e Blender são as alternativas. Use para criar, desenhar, projetar ou modelar placa, letreiro, chaveiro, lembrancinha, ímã, porta-copo, vaso, pote, caixa, suporte, engrenagem, bicho, boneco low-poly, litofania ou peça multicolor. Use for 3D print, 3D model, keychain, nameplate, sign, coaster, vase, box, bracket, gear, lithophane, multicolor, 3MF, Bambu Lab, AMS, Fusion. Não use para SVG ou desenho 2D que não vá para impressão 3D."
 license: MIT
 compatibility: "Windows; Python 3.10+; 3D Builds do claude.ai (Node 22+), Autodesk Fusion com servidor MCP local ativo ou Blender 5.1+; Bambu Studio testado na 02.08.03.66; Bambu Lab A1 com AMS Lite (A1 mini e P1S conferidas até o fatiamento). Controle de tela é opcional."
 metadata:
@@ -21,6 +21,22 @@ não troque a ordem, e não substitua o que cada passo entrega.
 5. abrir no Bambu Studio e conferir
 6. perguntar antes de imprimir
 ```
+
+## Antes de tudo: procure o 3D Builds
+
+É a primeira ação da skill, antes de ler arquivo, rodar script ou escrever geometria:
+
+1. Procure nas suas ferramentas as de artifact por tipo (`list_types`, `create_from_type`).
+   Ferramenta adiada ou carregada sob demanda também conta: busque e carregue antes de
+   concluir que não tem.
+2. Se achar, liste os tipos procurando `3D`. Havendo **3D Builds**, o passo 0 roda com
+   `--builds-3d`.
+3. Diga o resultado em uma linha: "3D Builds disponível: vou modelar nele" ou "3D Builds
+   não está disponível aqui: vou ver Fusion e Blender".
+
+É a capacidade que conta, não o nome do agente. Sem terminal para rodar o passo 0, o 3D
+Builds continua sendo a primeira escolha. Nunca conclua que ele não existe sem ter
+procurado.
 
 **Seis regras que valem o fluxo inteiro:**
 
@@ -135,9 +151,8 @@ filamento sugerido e passe o aviso adiante, com o nome e o ΔE.
 P1S, 175 mm na A1 mini. Peça maior: diga na primeira resposta e proponha dividir ou
 reduzir.
 
-**5. Qual modelador?** Primeiro veja as suas ferramentas: se você consegue criar um
-artifact do tipo **3D Builds** (a lista de tipos de artifact mostra), passe `--builds-3d`.
-É a capacidade que conta, não o nome do agente: sem ela, rode sem a flag.
+**5. Qual modelador?** Com o 3D Builds achado em "Antes de tudo", passe `--builds-3d`.
+Se ainda não procurou, procure agora; só rode sem a flag depois de procurar e não achar.
 
 Rode `python scripts/detectar_modeladores.py --tipo
 preciso|organico|qualquer|litofania [--builds-3d]`. Preciso é medida exata, rosca, encaixe
